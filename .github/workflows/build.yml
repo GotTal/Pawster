@@ -11,7 +11,7 @@ on:
         type: boolean
         default: true
       publish_signed_beta:
-        description: Publish the already-signed build 35 beta / 发布已签名的 build 35 Beta
+        description: Publish the already-signed build 38 beta / 发布已签名的 build 38 Beta
         type: boolean
         default: false
       signed_release_metadata:
@@ -169,7 +169,7 @@ jobs:
           fetch-depth: 0
       - name: Prepare public signature verification
         run: |
-          git show 3009906e7b1d2283c1ef4d025d2120e3a291aebe:Scripts/requirements-release.txt > "$RUNNER_TEMP/pawster-release-requirements.txt"
+          git show 78157202840101d065884c97a8cc43626ad0dbc8:Scripts/requirements-release.txt > "$RUNNER_TEMP/pawster-release-requirements.txt"
           python3 -m pip install -r "$RUNNER_TEMP/pawster-release-requirements.txt"
       - name: Verify public assets, upload and publish Beta
         env:

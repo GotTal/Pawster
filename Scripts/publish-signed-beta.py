@@ -1,4 +1,4 @@
-"""Publish the already-signed build 35 beta. Accept public metadata only, never keys."""
+"""Publish the already-signed build 38 beta. Accept public metadata only, never keys."""
 import argparse
 import base64
 import hashlib
@@ -13,13 +13,13 @@ import tempfile
 from zipfile import ZipFile
 
 REPO = "GotTal/Pawster"
-TAG = "v0.3.2-beta.1"
-RELEASE_ID = 487327638
-COMMIT = "3009906e7b1d2283c1ef4d025d2120e3a291aebe"
-RUN_ID = 50205511963
-ARTIFACT = "Pawster-0.3.2-test.35-3009906"
+TAG = "v0.3.2-beta.2"
+RELEASE_ID = 487604080
+COMMIT = "78157202840101d065884c97a8cc43626ad0dbc8"
+RUN_ID = 50255564664
+ARTIFACT = "Pawster-0.3.2-test.38-7815720"
 IPA = ARTIFACT + ".ipa"
-IPA_SHA256 = "35bca514ba6cf71f3e010afe0642ab5f1b7d4b0de125ab25fd1e91444e68e56c"
+IPA_SHA256 = "9f8386f855d295d6edfaf8b786b898b97515ea09523546719e89da6d2440c7f2"
 FINGERPRINT = "7561047aba5fd9e4039396ce96bd90e02a1deaa6587cd9d9671f1f58896038ac"
 METADATA = {IPA + ".sig", "SHA256SUMS", "SHA256SUMS.sig", "release.json"}
 SOURCE_FILES = {
@@ -54,10 +54,10 @@ def prepare(payload, artifact, output):
         raise ValueError("Expected the downloaded IPA artifact.")
     data = artifact.read_bytes()
     if hashlib.sha256(data).hexdigest() != IPA_SHA256:
-        raise ValueError("The IPA differs from the verified build 35 artifact.")
+        raise ValueError("The IPA differs from the verified build 38 artifact.")
     with ZipFile(artifact) as ipa:
         info = plistlib.loads(ipa.read("Payload/Pawster.app/Info.plist"))
-    expected = {"CFBundleShortVersionString": "0.3.2", "CFBundleVersion": "35",
+    expected = {"CFBundleShortVersionString": "0.3.2", "CFBundleVersion": "38",
                 "PawsterBuildChannel": "test", "PawsterSourceRevision": COMMIT,
                 "CFBundleIdentifier": "io.github.gottal.wallpapers"}
     if any(info.get(k) != v for k, v in expected.items()):
@@ -127,7 +127,7 @@ def main():
         if ref["type"] == "tag":
             ref = api("git/tags/" + ref["sha"])["object"]
         if ref["type"] != "commit" or ref["sha"] != COMMIT:
-            raise ValueError("The beta tag no longer identifies build 35's source.")
+            raise ValueError("The beta tag no longer identifies build 38's source.")
         release = api(f"releases/{RELEASE_ID}")
         validate_release(release, payload["notes_sha256"])
         missing = validate_assets(release, expected)
