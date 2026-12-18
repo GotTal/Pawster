@@ -47,42 +47,7 @@ struct ContentView: View {
         else { operation() } // Local operations still enforce overall risk consent in AppModel.
     }
     var body: some View {
-        TabView(selection: $selectedTab) {
-            NavigationStack { wallpapers }.tabItem { Label(L10n.text("tab.wallpapers"), systemImage: "photo.on.rectangle") }.tag(Tab.wallpapers)
-            NavigationStack { connection }.tabItem { Label(L10n.text("tab.connection"), systemImage: "link") }.tag(Tab.connection)
-            NavigationStack { settings }.tabItem { Label(L10n.text("tab.settings"), systemImage: "gearshape") }.tag(Tab.settings)
-        }
-        .preferredColorScheme(preferences.appearance.colorScheme)
-        .onAppear {
-            pairing.refreshCredentials(allowInspection: preferences.hasPairingConsent)
-            if !didShowPolicyNotice {
-                overrideDraft = vpn.overridePeerIP ?? ""
-                showPolicyNotice = !preferences.hasConsent; didShowPolicyNotice = true
-            }
-            offerSetupIfNeeded()
-            offerCompatibilityNoticeIfNeeded()
-        }
-        .onChange(of: preferences.hasConsent) { _, granted in
-            if granted { offerSetupIfNeeded() }
-            else { setup.pause() }
-        }
-        .onChange(of: preferences.logLimit) { _, _ in model.trimLogs() }
-        .onChange(of: preferences.hasPairingConsent) { _, granted in pairing.refreshCredentials(allowInspection: granted) }
-        .onChange(of: vpn.overridePeerIP) { _, value in overrideDraft = value ?? "" }
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active { vpn.resetStatus() }
-            else { offerCompatibilityNoticeIfNeeded() }
-        }
-        .onChange(of: model.error) { _, error in
-            if error == nil { offerCompatibilityNoticeIfNeeded() }
-        }
-        .task(id: scenePhase == .active && shouldMonitorVPN) {
-            guard scenePhase == .active, shouldMonitorVPN else { vpn.resetStatus(); return }
-            while !Task.isCancelled {
-                await vpn.refresh()
-                do { try await Task.sleep(for: .seconds(2)) } catch { return }
-            }
-        }
+        contentWithLifecycle
         .sheet(isPresented: $showPolicyNotice, onDismiss: {
             if preferences.hasConsent { offerSetupIfNeeded() }
             else { pendingSetup = false }
@@ -213,6 +178,45 @@ struct ContentView: View {
         .environment(\.pawsterBackgroundMotion,
                      preferences.animatedBackground && !model.busy && !pairing.running && guide.phase == .idle
                      && model.plan == nil && !showPolicyNotice && !showImporter && neoSpring.request == nil)
+    }
+    private var contentWithLifecycle: some View {
+        TabView(selection: $selectedTab) {
+            NavigationStack { wallpapers }.tabItem { Label(L10n.text("tab.wallpapers"), systemImage: "photo.on.rectangle") }.tag(Tab.wallpapers)
+            NavigationStack { connection }.tabItem { Label(L10n.text("tab.connection"), systemImage: "link") }.tag(Tab.connection)
+            NavigationStack { settings }.tabItem { Label(L10n.text("tab.settings"), systemImage: "gearshape") }.tag(Tab.settings)
+        }
+        .preferredColorScheme(preferences.appearance.colorScheme)
+        .onAppear {
+            pairing.refreshCredentials(allowInspection: preferences.hasPairingConsent)
+            if !didShowPolicyNotice {
+                overrideDraft = vpn.overridePeerIP ?? ""
+                showPolicyNotice = !preferences.hasConsent; didShowPolicyNotice = true
+            }
+            offerSetupIfNeeded()
+            offerCompatibilityNoticeIfNeeded()
+        }
+        .onChange(of: preferences.hasConsent) { _, granted in
+            if granted { offerSetupIfNeeded() }
+            else { setup.pause() }
+        }
+        .onChange(of: preferences.logLimit) { _, _ in model.trimLogs() }
+        .onChange(of: preferences.hasPairingConsent) { _, granted in pairing.refreshCredentials(allowInspection: granted) }
+        .onChange(of: vpn.overridePeerIP) { _, value in overrideDraft = value ?? "" }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { vpn.resetStatus() }
+            else { offerCompatibilityNoticeIfNeeded() }
+        }
+        .onChange(of: model.error) { _, error in
+            if error == nil { offerCompatibilityNoticeIfNeeded() }
+        }
+        .task(id: scenePhase == .active && shouldMonitorVPN) { await monitorVPN() }
+    }
+    private func monitorVPN() async {
+        guard scenePhase == .active, shouldMonitorVPN else { vpn.resetStatus(); return }
+        while !Task.isCancelled {
+            await vpn.refresh()
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+        }
     }
     private func requestPairingConsent(_ operation: @escaping () -> Void) {
         guard preferences.hasConsent else { showPolicyNotice = true; return }
