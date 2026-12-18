@@ -140,8 +140,14 @@ def main():
         validate_release(release, payload["notes_sha256"])
         validate_assets(release, expected, complete=True)
         if release["draft"]:
-            subprocess.run(["gh", "release", "edit", TAG, "--repo", REPO,
-                            "--draft=false", "--prerelease", "--latest=false", "--tag", TAG, "--target", COMMIT], check=True)
+            # Keep the validated identity and notes explicit when making the draft public.
+            update = root / "publish-release.json"
+            update.write_text(json.dumps({"tag_name": TAG, "target_commitish": COMMIT,
+                                          "name": release["name"], "body": release["body"],
+                                          "draft": False, "prerelease": True, "make_latest": "false"}))
+            subprocess.run(["gh", "api", f"repos/{REPO}/releases/{RELEASE_ID}",
+                            "--method", "PATCH", "--input", str(update)],
+                           stdout=subprocess.DEVNULL, check=True)
         release = api(f"releases/{RELEASE_ID}")
         validate_release(release, payload["notes_sha256"])
         validate_assets(release, expected, complete=True)
