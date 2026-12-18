@@ -141,7 +141,7 @@ def main():
         validate_assets(release, expected, complete=True)
         if release["draft"]:
             subprocess.run(["gh", "release", "edit", TAG, "--repo", REPO,
-                            "--draft=false", "--prerelease", "--latest=false"], check=True)
+                            "--draft=false", "--prerelease", "--latest=false", "--tag", TAG, "--target", COMMIT], check=True)
         release = api(f"releases/{RELEASE_ID}")
         validate_release(release, payload["notes_sha256"])
         validate_assets(release, expected, complete=True)
