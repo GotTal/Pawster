@@ -52,4 +52,6 @@ Swiping left removes Pawster's local imported copy. Use the corresponding operat
 
 Use the [bug form](https://github.com/GotTal/Pawster/issues/new?template=bug_report.yml). Include the app version, device model, full iOS version/build, installation method and exact steps. Enable diagnostic logging in Settings only when needed and inspect it before sharing. Never attach working pairing files, PINs or private wallpaper packs. Security-sensitive reports belong in [private reporting](../SECURITY.md).
 
+For connection timeouts, see [connection-stage diagnostics](CONNECTION_DIAGNOSTICS.md).
+
 使用错误表单，附版本、机型、完整系统构建号、安装方式和复现步骤。按需开启诊断，分享前检查并脱敏；不要上传有效凭据、PIN 或私人壁纸包。安全问题通过私密渠道报告。

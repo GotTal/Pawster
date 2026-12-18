@@ -66,6 +66,15 @@ final class AppModel: ObservableObject {
         let timestamp = formatter.string(from: Date())
         logs.append("[\(timestamp)] \(message)"); trimLogs()
     }
+    private func connectionDiagnostics() -> ((ConnectionDiagnostic) -> Void)? {
+        guard preferences.hasConsent, preferences.effectiveLogLimit > 0 else { return nil }
+        // This snapshot describes local observations, not remote service or trust readiness.
+        let peer = (try? VPNAddress.normalizedPeer(host)) ?? "unknown"
+        let iface = vpn.snapshot.interfaceIP.flatMap { try? VPNAddress.normalizedPeer($0) } ?? "unknown"
+        log("Connection context: Pawster " + AppInformation.version + " · " + ProcessInfo.processInfo.operatingSystemVersionString)
+        log("Connection context: peer=\(peer) interface=\(iface) fallbacks=\(vpn.allowsFallbacks) wifi=\(vpn.wirelessState) route=\(vpn.snapshot.state); local observations only")
+        return { [weak self] event in DispatchQueue.main.async { self?.log(event.text) } }
+    }
     func trimLogs() {
         let limit = preferences.effectiveLogLimit
         if logs.count > limit { logs.removeFirst(logs.count - limit) }
@@ -126,13 +135,13 @@ final class AppModel: ObservableObject {
     }
     func discover() {
         guard let token = begin(L10n.text("status.queryingPath"), requiresPairing: true) else { return }
-        let query = query; let host = host; let allowFallbacks = vpn.allowsFallbacks
+        let query = query; let host = host; let allowFallbacks = vpn.allowsFallbacks; let diagnostics = connectionDiagnostics()
         do {
             let engine = try engine()
             Task {
                 do {
                     let result = try await work {
-                        let path = try query.find(host: host, allowFallbacks: allowFallbacks, token: token); try token.check()
+                        let path = try query.find(host: host, allowFallbacks: allowFallbacks, token: token, diagnostics: diagnostics); try token.check()
                         if engine == .airlift { return try AirliftInjectionService.locatedContainer(path) }
                         if engine == .pocketTrash { return try PocketTarget.container(path, authoritative: true) }
                         return try ContainerInspector().inspect(path: path, authoritative: true, engine: engine)
@@ -147,7 +156,7 @@ final class AppModel: ObservableObject {
     }
     func validateManual() {
         guard let token = begin(L10n.text("status.checkingManualPath"), requiresPairing: selectedEngine == .airlift) else { return }
-        let path = manualPath; let query = query; let host = host; let allowFallbacks = vpn.allowsFallbacks
+        let path = manualPath; let query = query; let host = host; let allowFallbacks = vpn.allowsFallbacks; let diagnostics = selectedEngine == .airlift ? connectionDiagnostics() : nil
         do {
             let engine = try engine()
             Task {
@@ -157,7 +166,7 @@ final class AppModel: ObservableObject {
                         if engine == .pocketTrash { return try PocketTarget.container(path) }
                         if engine == .airlift {
                             let expected = try ContainerPath.normalize(path)
-                            guard try query.find(host: host, allowFallbacks: allowFallbacks, token: token) == expected else {
+                            guard try query.find(host: host, allowFallbacks: allowFallbacks, token: token, diagnostics: diagnostics) == expected else {
                                 throw BridgeError.message(L10n.text("error.containerChanged"))
                             }
                             return try AirliftInjectionService.locatedContainer(expected)
@@ -172,7 +181,7 @@ final class AppModel: ObservableObject {
     }
     func preview() {
         guard let token = begin(L10n.text("status.preparingPlan"), requiresPairing: selectedEngine.requiresPairing) else { return }
-        let chosen = packs.filter { selected.contains($0.id) }; let query = query; let host = host; let allowFallbacks = vpn.allowsFallbacks; let injector = injector; let airlift = airlift; let pocket = pocket; let manual = manualPath
+        let chosen = packs.filter { selected.contains($0.id) }; let query = query; let host = host; let allowFallbacks = vpn.allowsFallbacks; let diagnostics = selectedEngine.requiresPairing ? connectionDiagnostics() : nil; let injector = injector; let airlift = airlift; let pocket = pocket; let manual = manualPath
         do {
             let engine = try engine()
             Task {
@@ -181,7 +190,7 @@ final class AppModel: ObservableObject {
                         if engine == .pocketTrash {
                             return try pocket.plan(packs: chosen, container: PocketTarget.container(manual), token: token)
                         }
-                        let path = try query.find(host: host, allowFallbacks: allowFallbacks, token: token); try token.check()
+                        let path = try query.find(host: host, allowFallbacks: allowFallbacks, token: token, diagnostics: diagnostics); try token.check()
                         if engine == .airlift {
                             return try airlift.plan(packs: chosen, container: AirliftInjectionService.locatedContainer(path), token: token)
                         }
@@ -202,13 +211,13 @@ final class AppModel: ObservableObject {
                 throw BridgeError.message(L10n.text("error.containerChanged"))
             }
         } catch { fail(error); return }
-        let packs = packs; let query = query; let host = host; let allowFallbacks = vpn.allowsFallbacks; let injector = injector; let airlift = airlift; let pocket = pocket
+        let packs = packs; let query = query; let host = host; let allowFallbacks = vpn.allowsFallbacks; let diagnostics = confirmed.engine.requiresPairing ? connectionDiagnostics() : nil; let injector = injector; let airlift = airlift; let pocket = pocket
         let automaticNeoSpring = neoSpring.automatic
         Task {
             do {
                 try await work {
                     if confirmed.engine.requiresPairing {
-                        guard try query.find(host: host, allowFallbacks: allowFallbacks, token: token) == confirmed.container.path else { throw BridgeError.message(L10n.text("error.containerChanged")) }
+                        guard try query.find(host: host, allowFallbacks: allowFallbacks, token: token, diagnostics: diagnostics) == confirmed.container.path else { throw BridgeError.message(L10n.text("error.containerChanged")) }
                     }
                     try token.check()
                     let progress: (String) -> Void = { message in DispatchQueue.main.async { self.status = message } }
@@ -257,11 +266,11 @@ final class AppModel: ObservableObject {
             guard !receipt.engine.isWriteOnly else { throw BridgeError.message(L10n.text("error.airliftHistoryUnsupported")) }
             _ = try EnginePolicy.select(.current, build: SystemVersion.currentBuild, preferred: receipt.engine)
         } catch { fail(error); return }
-        let query = query; let host = host; let allowFallbacks = vpn.allowsFallbacks; let injector = injector
+        let query = query; let host = host; let allowFallbacks = vpn.allowsFallbacks; let diagnostics = connectionDiagnostics(); let injector = injector
         Task {
             do {
                 try await work {
-                    let path = try query.find(host: host, allowFallbacks: allowFallbacks, token: token); try token.check()
+                    let path = try query.find(host: host, allowFallbacks: allowFallbacks, token: token, diagnostics: diagnostics); try token.check()
                     let live = try ContainerInspector().inspect(path: path, authoritative: true, engine: receipt.engine)
                     if rollback { try injector.rollback(receipt, live: live, token: token) { message in DispatchQueue.main.async { self.status = message } } }
                     else { try injector.refresh(receipt, live: live, token: token) }
