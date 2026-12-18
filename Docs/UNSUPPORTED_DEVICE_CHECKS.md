@@ -37,6 +37,13 @@ and availability rules; successful pairing does not enable wallpaper operations.
   release key was generated, no Apple signing was performed, and no IPA or real
   release signature was produced by these checks.
 
+The signing-migration follow-up adds an encrypted PKCS#8 backend. All 21 Python
+tests pass with synthetic keys, including DPAPI export simulation, preservation
+of the original identity, portable signing and rejection of a wrong key or
+passphrase. Actual export still requires the original Windows account, and
+official-key migration/signing remains pending secure transfer and an interactive
+passphrase check. See [key migration](KEY_MIGRATION.md).
+
 ## iOS acceptance still required
 
 1. On an unsupported version/build, verify the alert appears after either
