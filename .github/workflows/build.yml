@@ -10,10 +10,19 @@ on:
         description: Package an IPA after validation / 验证后打包 IPA
         type: boolean
         default: true
+      publish_signed_beta:
+        description: Publish the already-signed build 35 beta / 发布已签名的 build 35 Beta
+        type: boolean
+        default: false
+      signed_release_metadata:
+        description: Public signatures and metadata only; NEVER private keys / 仅公开签名与元数据，禁止私钥
+        type: string
+        default: ""
 permissions:
   contents: read
 jobs:
   scope:
+    if: github.event_name != 'workflow_dispatch' || !inputs.publish_signed_beta
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -129,7 +138,7 @@ jobs:
   validation:
     name: iOS validation
     needs: [scope, ios]
-    if: always()
+    if: always() && (github.event_name != 'workflow_dispatch' || !inputs.publish_signed_beta)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -145,3 +154,25 @@ jobs:
           else
             test "$NATIVE_RESULT" = skipped
           fi
+  publish_signed_beta:
+    name: Publish signed Beta
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_signed_beta && github.repository == 'GotTal/Pawster' && github.ref == 'refs/heads/testing/unsupported-device-notice'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Prepare public signature verification
+        run: |
+          git show 3009906e7b1d2283c1ef4d025d2120e3a291aebe:Scripts/requirements-release.txt > "$RUNNER_TEMP/pawster-release-requirements.txt"
+          python3 -m pip install -r "$RUNNER_TEMP/pawster-release-requirements.txt"
+      - name: Verify public assets, upload and publish Beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAWSTER_SIGNED_RELEASE_METADATA: ${{ inputs.signed_release_metadata }}
+        run: python3 Scripts/publish-signed-beta.py
