@@ -24,6 +24,8 @@ struct ContentView: View {
     @State private var logFile: URL?
     @State private var showPolicyNotice = false
     @State private var didShowPolicyNotice = false
+    @State private var compatibilityNotice = CompatibilityNoticeState()
+    @State private var showCompatibilityNotice = false
     @State private var confirmForgetPairing = false
     @State private var confirmWithdrawConsent = false
     @State private var confirmPairingConsent = false
@@ -32,6 +34,7 @@ struct ContentView: View {
     @State private var pendingSetup = false
     var dataActionsLocked: Bool { model.busy || pairing.running }
     var locked: Bool { dataActionsLocked || !preferences.hasConsent }
+    private var wallpaperActionsLocked: Bool { locked || !model.supportsWallpapers }
     private var injectionUnavailable: Bool {
         locked || model.availableEngines.isEmpty || model.selected.isEmpty ||
         (model.selectedEngine.requiresPairing ? !pairing.hasCredentials : !model.pocketTargetReady)
@@ -57,6 +60,7 @@ struct ContentView: View {
                 showPolicyNotice = !preferences.hasConsent; didShowPolicyNotice = true
             }
             offerSetupIfNeeded()
+            offerCompatibilityNoticeIfNeeded()
         }
         .onChange(of: preferences.hasConsent) { _, granted in
             if granted { offerSetupIfNeeded() }
@@ -67,6 +71,10 @@ struct ContentView: View {
         .onChange(of: vpn.overridePeerIP) { _, value in overrideDraft = value ?? "" }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { vpn.resetStatus() }
+            else { offerCompatibilityNoticeIfNeeded() }
+        }
+        .onChange(of: model.error) { _, error in
+            if error == nil { offerCompatibilityNoticeIfNeeded() }
         }
         .task(id: scenePhase == .active && shouldMonitorVPN) {
             guard scenePhase == .active, shouldMonitorVPN else { vpn.resetStatus(); return }
@@ -78,6 +86,7 @@ struct ContentView: View {
         .sheet(isPresented: $showPolicyNotice, onDismiss: {
             if preferences.hasConsent { offerSetupIfNeeded() }
             else { pendingSetup = false }
+            offerCompatibilityNoticeIfNeeded()
         }) {
             PolicyNoticeView(alreadyAccepted: preferences.hasConsent, accept: { risksAcknowledged in
                 guard preferences.acceptPolicies(risksAcknowledged: risksAcknowledged) else { return }
@@ -136,6 +145,7 @@ struct ContentView: View {
                                 .background(.tint, in: RoundedRectangle(cornerRadius: 16))
                         }
                         .buttonStyle(.plain)
+                        .disabled(locked || !model.availableEngines.contains(plan.engine))
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
@@ -146,6 +156,9 @@ struct ContentView: View {
             }
         }
         .alert(L10n.text("alert.operation"), isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) { Button(L10n.text("action.ok")) { model.error = nil } } message: { Text(model.error ?? "") }
+        .alert(L10n.text("compatibility.unsupportedTitle"), isPresented: $showCompatibilityNotice) {
+            Button(L10n.text("action.ok"), role: .cancel) { }
+        } message: { Text(unsupportedSystemMessage) }
         .confirmationDialog(L10n.text("airlift.retryTitle"), isPresented: Binding(get: { retryReceipt != nil }, set: { if !$0 { retryReceipt = nil } }), titleVisibility: .visible) {
             Button(L10n.text("airlift.retryConfirm")) {
                 if let receipt = retryReceipt { model.acknowledgeAirliftRetry(receipt) }
@@ -166,7 +179,7 @@ struct ContentView: View {
         .confirmationDialog(rollback ? L10n.text("rollback.confirmTitle") : L10n.text("registration.confirmTitle"), isPresented: $confirmReceipt, titleVisibility: .visible) {
             Button(rollback ? L10n.text("rollback.confirmAction") : L10n.text("registration.confirmAction"), role: rollback ? .destructive : nil) {
                 if let receipt = pendingReceipt { requestPairingConsent { model.updateReceipt(receipt, rollback: rollback) } }
-            }
+            }.disabled(locked || !(pendingReceipt.map { model.availableEngines.contains($0.engine) } ?? false))
         } message: {
             if rollback, let receipt = pendingReceipt {
                 Text(L10n.text("rollback.namedMessage", [L10n.date(receipt.createdAt),
@@ -216,6 +229,28 @@ struct ContentView: View {
         guard preferences.hasConsent, !model.availableEngines.isEmpty, !dataActionsLocked, !setup.showing, pendingSetup || setup.shouldAutoStart else { return }
         pendingSetup = false; openSetupGuide()
     }
+    private func offerCompatibilityNoticeIfNeeded() {
+        if compatibilityNotice.presentIfNeeded(wallpaperSupported: model.supportsWallpapers,
+                                              policyVisible: showPolicyNotice, errorVisible: model.error != nil,
+                                              isActive: scenePhase == .active) {
+            showCompatibilityNotice = true
+        }
+    }
+    private var unsupportedSystemMessage: String {
+        let build = SystemVersion.currentBuild
+        let system = SystemVersion.current.text + (build.isEmpty ? "" : " (\(build))")
+        return L10n.text("compatibility.unsupportedMessage", [system])
+    }
+    @ViewBuilder private var compatibilityWarning: some View {
+        if !model.supportsWallpapers {
+            Section {
+                Label(L10n.text("compatibility.unsupportedTitle"), systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+                Text(L10n.text("compatibility.wallpaperUnavailable")).font(.footnote)
+                Button(L10n.text("compatibility.viewNotice")) { showCompatibilityNotice = true }
+            }
+        }
+    }
     @ViewBuilder private var operationStatus: some View {
         if model.busy || !model.status.isEmpty {
             Section {
@@ -226,6 +261,7 @@ struct ContentView: View {
     }
     private var wallpapers: some View {
         List {
+            compatibilityWarning
             Section {
                 Label(L10n.text("app.name"), systemImage: "sparkles").font(.title2.bold())
                 if !preferences.hasConsent { Button(L10n.text("action.readIntroduction")) { showPolicyNotice = true } }
@@ -281,9 +317,9 @@ struct ContentView: View {
             operationStatus
             Section {
                 Button(L10n.text("neoSpring.action"), systemImage: "arrow.clockwise") { model.requestNeoSpring() }
-                    .foregroundStyle(.secondary).disabled(locked)
+                    .foregroundStyle(.secondary).disabled(wallpaperActionsLocked)
                 Toggle(L10n.text("neoSpring.automatic"), isOn: automaticRefreshBinding)
-                    .toggleStyle(CheckboxToggleStyle()).disabled(locked || model.selectedEngine.isWriteOnly)
+                    .toggleStyle(CheckboxToggleStyle()).disabled(wallpaperActionsLocked || model.selectedEngine.isWriteOnly)
                 if model.selectedEngine == .airlift { Text(L10n.text("airlift.manualRefresh")).font(.footnote).foregroundStyle(.secondary) }
                 if model.selectedEngine == .pocketTrash { Text(L10n.text("pocket.manualRefresh")).font(.footnote).foregroundStyle(.secondary) }
             } header: { Text(L10n.text("neoSpring.section")) } footer: { Text(L10n.text("neoSpring.explanation")) }
@@ -303,9 +339,10 @@ struct ContentView: View {
     }
     private var connectionDetails: some View {
         List {
+            compatibilityWarning
             Section {
                 Button { openSetupGuide() } label: { Label(L10n.text("onboarding.title"), systemImage: "sparkles") }
-                    .disabled(dataActionsLocked)
+                    .disabled(dataActionsLocked || !model.supportsWallpapers)
             }
             if model.selectedEngine == .pocketTrash {
                 Section(L10n.text("pocket.targetTitle")) {
@@ -407,7 +444,10 @@ struct ContentView: View {
         }.pawsterBackground().navigationTitle(L10n.text("connection.title"))
     }
     private var automaticRefreshBinding: Binding<Bool> {
-        Binding(get: { neoSpring.automatic }, set: { neoSpring.requestAutomatic($0) })
+        Binding(get: { neoSpring.automatic && model.supportsWallpapers && !model.selectedEngine.isWriteOnly }, set: { enabled in
+            guard !enabled || (!wallpaperActionsLocked && !model.selectedEngine.isWriteOnly) else { return }
+            neoSpring.requestAutomatic(enabled)
+        })
     }
     private var vpnSection: some View {
         Section {
@@ -455,6 +495,7 @@ struct ContentView: View {
     }
     private var history: some View {
         List {
+            compatibilityWarning
             if model.receipts.isEmpty { Text(L10n.text("history.empty")) }
             ForEach(model.receipts) { receipt in
                 Section(L10n.date(receipt.createdAt)) {
@@ -465,12 +506,15 @@ struct ContentView: View {
                     if let refresh = receipt.refresh { LabeledContent(L10n.text("history.registration"), value: refresh.state == "written" ? L10n.text("history.filesVerified") : L10n.text("history.interrupted")) }
                     if let failure = receipt.failure { Text(failure).foregroundStyle(.red).font(.caption) }
                     ReceiptDetailsView(receipt: receipt)
+                    if !model.availableEngines.contains(receipt.engine) {
+                        Text(L10n.text("compatibility.receiptUnavailable")).font(.footnote).foregroundStyle(.secondary)
+                    }
                     if receipt.engine == .airlift {
                         Text(L10n.text("airlift.historyHelp")).font(.footnote).foregroundStyle(.secondary)
                         if receipt.airliftRecoveryCompleted == true {
                             Label(L10n.text("airlift.recovered"), systemImage: "checkmark.circle").font(.footnote)
                         } else {
-                            Button(L10n.text("airlift.recoverAction")) { requestPairingConsent { model.recoverAirlift(receipt) } }.disabled(locked)
+                            Button(L10n.text("airlift.recoverAction")) { requestPairingConsent { model.recoverAirlift(receipt) } }.disabled(locked || !model.availableEngines.contains(receipt.engine))
                         }
                         if receipt.airliftRetryAcknowledged != true {
                             Button(L10n.text("airlift.retryTitle")) { retryReceipt = receipt }.disabled(locked)
@@ -488,10 +532,10 @@ struct ContentView: View {
                         }
                     }
                     if !receipt.engine.isWriteOnly, receipt.state == "filesVerified", receipt.refresh == nil {
-                        Button(L10n.text("action.refreshRegistration")) { pendingReceipt = receipt; rollback = false; confirmReceipt = true }.disabled(locked)
+                        Button(L10n.text("action.refreshRegistration")) { pendingReceipt = receipt; rollback = false; confirmReceipt = true }.disabled(locked || !model.availableEngines.contains(receipt.engine))
                     }
                     if !receipt.engine.isWriteOnly, receipt.state != "rolledBack" {
-                        Button(L10n.text("action.rollback"), role: .destructive) { pendingReceipt = receipt; rollback = true; confirmReceipt = true }.disabled(locked)
+                        Button(L10n.text("action.rollback"), role: .destructive) { pendingReceipt = receipt; rollback = true; confirmReceipt = true }.disabled(locked || !model.availableEngines.contains(receipt.engine))
                     }
                 }
             }
@@ -500,9 +544,10 @@ struct ContentView: View {
     }
     private var settings: some View {
         List {
+            compatibilityWarning
             Section(L10n.text("settings.tools")) {
                 Button { openSetupGuide() } label: { Label(L10n.text("onboarding.title"), systemImage: "sparkles") }
-                    .disabled(dataActionsLocked)
+                    .disabled(dataActionsLocked || !model.supportsWallpapers)
                 NavigationLink { history } label: { Label(L10n.text("history.title"), systemImage: "clock.arrow.circlepath") }
                 NavigationLink { diagnostics } label: { Label(L10n.text("diagnostics.title"), systemImage: "list.bullet.rectangle") }
             }
@@ -512,7 +557,7 @@ struct ContentView: View {
                 }
                 Toggle(L10n.text("settings.animatedBackground"), isOn: $preferences.animatedBackground)
                 Toggle(L10n.text("neoSpring.automatic"), isOn: automaticRefreshBinding)
-                    .toggleStyle(CheckboxToggleStyle()).disabled(locked || model.selectedEngine.isWriteOnly)
+                    .toggleStyle(CheckboxToggleStyle()).disabled(wallpaperActionsLocked || model.selectedEngine.isWriteOnly)
                 if model.selectedEngine.isWriteOnly {
                     Text(L10n.text(model.selectedEngine == .pocketTrash ? "pocket.manualRefresh" : "airlift.manualRefresh")).font(.footnote).foregroundStyle(.secondary)
                 }

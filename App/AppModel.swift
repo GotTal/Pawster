@@ -28,6 +28,7 @@ final class AppModel: ObservableObject {
     var pocketTargetReady: Bool { (try? PocketTarget.normalize(manualPath)) != nil }
     var engineLabel: String { (try? engine().title) ?? L10n.text("compatibility.unsupported") }
     var availableEngines: [InjectionEngine] { EnginePolicy.available(for: .current, build: SystemVersion.currentBuild) }
+    var supportsWallpapers: Bool { !availableEngines.isEmpty }
     private var enginePreferenceKey: String { "enginePreference.\(SystemVersion.current.text).\(SystemVersion.currentBuild)" }
     func engine() throws -> InjectionEngine {
         try EnginePolicy.select(.current, build: SystemVersion.currentBuild, preferred: selectedEngine)
@@ -224,6 +225,7 @@ final class AppModel: ObservableObject {
         }
     }
     func runNeoSpring(afterInjection: Bool = false) {
+        guard supportsWallpapers else { error = L10n.text("compatibility.wallpaperUnavailable"); return }
         guard begin(L10n.text("status.neoSpring")) != nil else { return }
         let failurePrefix = afterInjection ? L10n.text("error.neoSpringAfterInjection") : L10n.text("error.neoSpringIncomplete")
         do {
@@ -244,6 +246,7 @@ final class AppModel: ObservableObject {
     }
     func requestNeoSpring() {
         guard !busy else { return }
+        guard supportsWallpapers else { error = L10n.text("compatibility.wallpaperUnavailable"); return }
         guard preferences.hasConsent else { error = L10n.text("error.consentRequired"); return }
         neoSpring.requestManualRefresh()
     }
@@ -286,6 +289,9 @@ final class AppModel: ObservableObject {
         }
     }
     func recoverAirlift(_ receipt: TransactionReceipt) {
+        guard receipt.engine == .airlift, availableEngines.contains(receipt.engine) else {
+            error = L10n.text("compatibility.receiptUnavailable"); return
+        }
         guard let token = begin(L10n.text("airlift.recovering"), requiresPairing: true) else { return }
         let airlift = airlift; let host = host; let allowFallbacks = vpn.allowsFallbacks
         Task {
