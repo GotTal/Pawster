@@ -1,8 +1,11 @@
 import base64
 import hashlib
 import importlib.util
+import json
 from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("beta_publisher", Path(__file__).parents[1] / "publish-signed-beta.py")
 publisher = importlib.util.module_from_spec(spec)
@@ -54,6 +57,28 @@ class BetaPublisherTests(unittest.TestCase):
         self.assertEqual(publisher.validate_assets({"assets": []}, expected), {"file.sig"})
         with self.assertRaisesRegex(ValueError, "incomplete"):
             publisher.validate_assets({"assets": []}, expected, complete=True)
+
+    def test_upload_only_keeps_a_verified_draft_unpublished(self):
+        expected = {f"asset{i}.sig": {"size": 64, "digest": "sha256:" + "a" * 64} for i in range(10)}
+        release = {"tag_name": publisher.TAG, "target_commitish": publisher.COMMIT,
+                   "prerelease": True, "draft": True, "body": "reviewed notes\n",
+                   "assets": [{"name": name, "state": "uploaded", **values} for name, values in expected.items()]}
+        def api(path):
+            if path == "git/ref/tags/" + publisher.TAG:
+                return {"object": {"type": "commit", "sha": publisher.COMMIT}}
+            if path == f"releases/{publisher.RELEASE_ID}":
+                return release
+            raise AssertionError("Unexpected remote operation: " + path)
+        with tempfile.TemporaryDirectory() as directory:
+            metadata = Path(directory) / "metadata.json"
+            metadata.write_text(json.dumps(self.payload()))
+            with patch.object(publisher, "api", side_effect=api), \
+                 patch.object(publisher, "prepare", return_value=expected), \
+                 patch.object(publisher.subprocess, "run") as run, \
+                 patch("sys.argv", ["publisher", "--metadata-file", str(metadata), "--artifact", "unused.ipa", "--upload-only"]):
+                publisher.main()
+                run.assert_not_called()
+        self.assertTrue(release["draft"])
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Publish the already-signed build 38 beta. Accept public metadata only, never keys."""
+"""Publish the already-signed build 44 beta. Accept public metadata only, never keys."""
 import argparse
 import base64
 import hashlib
@@ -13,13 +13,13 @@ import tempfile
 from zipfile import ZipFile
 
 REPO = "GotTal/Pawster"
-TAG = "v0.3.2-beta.2"
-RELEASE_ID = 487604080
-COMMIT = "78157202840101d065884c97a8cc43626ad0dbc8"
-RUN_ID = 50255564664
-ARTIFACT = "Pawster-0.3.2-test.38-7815720"
+TAG = "v0.3.2-beta.3"
+RELEASE_ID = 494294811
+COMMIT = "6b90b023ebfceffa51f71be564d5df1685abf936"
+RUN_ID = 51290451624
+ARTIFACT = "Pawster-0.3.2-test.44-6b90b02"
 IPA = ARTIFACT + ".ipa"
-IPA_SHA256 = "9f8386f855d295d6edfaf8b786b898b97515ea09523546719e89da6d2440c7f2"
+IPA_SHA256 = "e3f11197a4aa78400e80359d8ca11338afe1681ebb0cdc38b7dae2e72b69222c"
 FINGERPRINT = "7561047aba5fd9e4039396ce96bd90e02a1deaa6587cd9d9671f1f58896038ac"
 METADATA = {IPA + ".sig", "SHA256SUMS", "SHA256SUMS.sig", "release.json"}
 SOURCE_FILES = {
@@ -54,10 +54,10 @@ def prepare(payload, artifact, output):
         raise ValueError("Expected the downloaded IPA artifact.")
     data = artifact.read_bytes()
     if hashlib.sha256(data).hexdigest() != IPA_SHA256:
-        raise ValueError("The IPA differs from the verified build 38 artifact.")
+        raise ValueError("The IPA differs from the verified build 44 artifact.")
     with ZipFile(artifact) as ipa:
         info = plistlib.loads(ipa.read("Payload/Pawster.app/Info.plist"))
-    expected = {"CFBundleShortVersionString": "0.3.2", "CFBundleVersion": "38",
+    expected = {"CFBundleShortVersionString": "0.3.2", "CFBundleVersion": "44",
                 "PawsterBuildChannel": "test", "PawsterSourceRevision": COMMIT,
                 "CFBundleIdentifier": "io.github.gottal.wallpapers"}
     if any(info.get(k) != v for k, v in expected.items()):
@@ -99,6 +99,7 @@ def main():
     parser.add_argument("--metadata-file", type=Path)
     parser.add_argument("--artifact", type=Path)
     parser.add_argument("--prepare-only", action="store_true")
+    parser.add_argument("--upload-only", action="store_true", help="Verify and upload assets without publishing the draft.")
     args = parser.parse_args()
     raw = args.metadata_file.read_text() if args.metadata_file else os.environ["PAWSTER_SIGNED_RELEASE_METADATA"]
     if len(raw) > 65536:
@@ -127,7 +128,7 @@ def main():
         if ref["type"] == "tag":
             ref = api("git/tags/" + ref["sha"])["object"]
         if ref["type"] != "commit" or ref["sha"] != COMMIT:
-            raise ValueError("The beta tag no longer identifies build 38's source.")
+            raise ValueError("The beta tag no longer identifies build 44's source.")
         release = api(f"releases/{RELEASE_ID}")
         validate_release(release, payload["notes_sha256"])
         missing = validate_assets(release, expected)
@@ -139,6 +140,9 @@ def main():
         release = api(f"releases/{RELEASE_ID}")
         validate_release(release, payload["notes_sha256"])
         validate_assets(release, expected, complete=True)
+        if args.upload_only:
+            print("Verified ten uploaded public assets; release visibility was not changed.")
+            return
         if release["draft"]:
             # Keep the validated identity and notes explicit when making the draft public.
             update = root / "publish-release.json"
