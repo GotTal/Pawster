@@ -20,6 +20,8 @@ final class SetupProgress: ObservableObject {
     @Published private(set) var step: Step
     @Published private(set) var completed: Bool
     @Published private(set) var deferred: Bool
+    @Published private(set) var localCompleted: Bool
+    @Published private(set) var localOnly = false
     @Published private(set) var developerAcknowledged: Bool
     var shouldAutoStart: Bool { !completed && !deferred }
     private let defaults: UserDefaults
@@ -27,16 +29,26 @@ final class SetupProgress: ObservableObject {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         step = defaults.string(forKey: "setup.step").flatMap(Step.init(rawValue:)) ?? .install
-        completed = defaults.bool(forKey: "setup.completed")
-        deferred = defaults.bool(forKey: "setup.deferred")
+        // Legacy shared flags cannot distinguish local setup from pairing.
+        // Keep them intact, but use explicit pairing flags from this version on.
+        completed = defaults.bool(forKey: "setup.pairingCompleted")
+        deferred = defaults.bool(forKey: "setup.pairingDeferred")
+        localCompleted = defaults.bool(forKey: "setup.localCompleted")
         developerAcknowledged = defaults.bool(forKey: "setup.developerAcknowledged")
     }
-    func start() {
-        showing = true; deferred = false; defaults.set(false, forKey: "setup.deferred")
+    func shouldOfferPairing(requiresPairing: Bool, credentialReady: Bool, engineSelected: Bool = false) -> Bool {
+        requiresPairing && !credentialReady && (engineSelected || shouldAutoStart)
+    }
+    func start(localOnly: Bool = false) {
+        self.localOnly = localOnly; showing = true
+        if !localOnly { deferred = false; defaults.set(false, forKey: "setup.pairingDeferred") }
     }
     func pause() {
-        showing = false; deferred = true; defaults.set(true, forKey: "setup.deferred")
+        guard showing else { return }
+        showing = false
+        if !localOnly { deferred = true; defaults.set(true, forKey: "setup.pairingDeferred") }
     }
+    func dismissForEngineChange() { showing = false }
     func acknowledgeDeveloper(_ value: Bool) {
         developerAcknowledged = value; defaults.set(value, forKey: "setup.developerAcknowledged")
     }
@@ -58,16 +70,16 @@ final class SetupProgress: ObservableObject {
     }
     @discardableResult
     func finish(vpnConnected: Bool, credentialReady: Bool) -> Bool {
-        guard step == .pairing, developerAcknowledged, vpnConnected, credentialReady else { return false }
+        guard !localOnly, step == .pairing, developerAcknowledged, vpnConnected, credentialReady else { return false }
         completed = true; showing = false; deferred = false
-        defaults.set(true, forKey: "setup.completed"); defaults.set(false, forKey: "setup.deferred")
+        defaults.set(true, forKey: "setup.pairingCompleted"); defaults.set(false, forKey: "setup.pairingDeferred")
         return true
     }
     @discardableResult
     func finishLocal(targetReady: Bool) -> Bool {
-        guard targetReady, developerAcknowledged else { return false }
-        completed = true; showing = false; deferred = false
-        defaults.set(true, forKey: "setup.completed"); defaults.set(false, forKey: "setup.deferred")
+        guard localOnly, targetReady, developerAcknowledged else { return false }
+        localCompleted = true; showing = false
+        defaults.set(true, forKey: "setup.localCompleted")
         return true
     }
     private func setStep(_ value: Step) { step = value; defaults.set(value.rawValue, forKey: "setup.step") }

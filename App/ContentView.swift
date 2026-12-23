@@ -32,6 +32,7 @@ struct ContentView: View {
     @State private var pendingPairingOperation: (() -> Void)?
     @StateObject private var setup = SetupProgress()
     @State private var pendingSetup = false
+    @State private var pendingEngineSetup = false
     var dataActionsLocked: Bool { model.busy || pairing.running }
     var locked: Bool { dataActionsLocked || !preferences.hasConsent }
     private var wallpaperActionsLocked: Bool { locked || !model.supportsWallpapers }
@@ -42,6 +43,7 @@ struct ContentView: View {
     private var shouldMonitorVPN: Bool {
         preferences.hasConsent && (model.selectedEngine.requiresPairing || preferences.hasPairingConsent)
     }
+    private var pairingReadyForSetup: Bool { preferences.hasPairingConsent && pairing.credentialState == .ready }
     private func requestInjectionConsent(for engine: InjectionEngine, operation: @escaping () -> Void) {
         if engine.requiresPairing { requestPairingConsent(operation) }
         else { operation() } // Local operations still enforce overall risk consent in AppModel.
@@ -201,13 +203,19 @@ struct ContentView: View {
         }
         .onChange(of: preferences.logLimit) { _, _ in model.trimLogs() }
         .onChange(of: preferences.hasPairingConsent) { _, granted in pairing.refreshCredentials(allowInspection: granted) }
+        .onChange(of: model.selectedEngine) { _, engine in
+            if !dataActionsLocked { setup.dismissForEngineChange() }
+            pendingEngineSetup = engine.requiresPairing && !pairingReadyForSetup
+            offerSetupIfNeeded()
+        }
+        .onChange(of: dataActionsLocked) { _, locked in if !locked { offerSetupIfNeeded() } }
         .onChange(of: vpn.overridePeerIP) { _, value in overrideDraft = value ?? "" }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { vpn.resetStatus() }
-            else { offerCompatibilityNoticeIfNeeded() }
+            else { offerSetupIfNeeded(); offerCompatibilityNoticeIfNeeded() }
         }
         .onChange(of: model.error) { _, error in
-            if error == nil { offerCompatibilityNoticeIfNeeded() }
+            if error == nil { offerSetupIfNeeded(); offerCompatibilityNoticeIfNeeded() }
         }
         .task(id: scenePhase == .active && shouldMonitorVPN) { await monitorVPN() }
     }
@@ -227,11 +235,15 @@ struct ContentView: View {
         guard !dataActionsLocked else { return }
         guard !model.availableEngines.isEmpty else { model.error = L10n.text("compatibility.wallpaperUnavailable"); return }
         guard preferences.hasConsent else { pendingSetup = true; showPolicyNotice = true; return }
-        selectedTab = .connection; setup.start()
+        selectedTab = .connection; setup.start(localOnly: !model.selectedEngine.requiresPairing)
     }
     private func offerSetupIfNeeded() {
-        guard preferences.hasConsent, !model.availableEngines.isEmpty, !dataActionsLocked, !setup.showing, pendingSetup || setup.shouldAutoStart else { return }
-        pendingSetup = false; openSetupGuide()
+        guard preferences.hasConsent, !model.availableEngines.isEmpty, !dataActionsLocked, !setup.showing,
+              !showPolicyNotice, model.error == nil, scenePhase == .active else { return }
+        let automatic = setup.shouldOfferPairing(requiresPairing: model.selectedEngine.requiresPairing,
+                                                credentialReady: pairingReadyForSetup, engineSelected: pendingEngineSetup)
+        guard pendingSetup || automatic else { return }
+        pendingSetup = false; pendingEngineSetup = false; openSetupGuide()
     }
     private func offerCompatibilityNoticeIfNeeded() {
         if compatibilityNotice.presentIfNeeded(wallpaperSupported: model.supportsWallpapers,
@@ -336,7 +348,7 @@ struct ContentView: View {
                     startPairing: { requestPairingConsent { pairing.start() } },
                     importPairing: { requestPairingConsent { importingPair = true; showImporter = true } },
                     useSavedPairing: { requestPairingConsent { pairing.refreshCredentials(allowInspection: true) } },
-                    localOnly: model.selectedEngine == .pocketTrash, pocketPath: $model.manualPath,
+                    localOnly: setup.localOnly, pocketPath: $model.manualPath,
                     completePocketSetup: { if model.configurePocketTarget() { setup.finishLocal(targetReady: true) } })
             } else { connectionDetails }
         }

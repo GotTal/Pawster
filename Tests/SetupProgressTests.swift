@@ -93,13 +93,14 @@ final class SetupProgressTests: XCTestCase {
     @MainActor
     func testLocalPocketSetupDoesNotRequireVPNOrPairingAndKeepsNetworkGate() {
         let defaults = settings(), progress = SetupProgress(defaults: defaults)
-        progress.start()
+        progress.start(localOnly: true)
         XCTAssertFalse(progress.finishLocal(targetReady: true))
         progress.acknowledgeDeveloper(true)
         XCTAssertFalse(progress.finishLocal(targetReady: false))
         XCTAssertTrue(progress.finishLocal(targetReady: true))
-        XCTAssertTrue(progress.completed); XCTAssertFalse(progress.showing)
-        XCTAssertTrue(SetupProgress(defaults: defaults).completed)
+        XCTAssertTrue(progress.localCompleted); XCTAssertFalse(progress.completed); XCTAssertFalse(progress.showing)
+        XCTAssertTrue(SetupProgress(defaults: defaults).localCompleted)
+        XCTAssertFalse(SetupProgress(defaults: defaults).completed)
         XCTAssertNil(defaults.object(forKey: "pairingConsentVersion"))
         XCTAssertFalse(progress.finish(vpnConnected: false, credentialReady: false))
     }
@@ -111,7 +112,74 @@ final class SetupProgressTests: XCTestCase {
         XCTAssertNil(defaults.object(forKey: "pairingConsentVersion"))
         XCTAssertNil(defaults.object(forKey: "pin")); XCTAssertNil(defaults.object(forKey: "pairing.plist"))
         let keys = Set(defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix("setup.") })
-        XCTAssertEqual(keys, ["setup.step", "setup.deferred"])
+        XCTAssertEqual(keys, ["setup.step", "setup.pairingDeferred"])
+    }
+    @MainActor
+    func testFirstLocalEngineSkipsAutomaticGuideWithoutConsumingPairingSetup() {
+        let progress = SetupProgress(defaults: settings())
+        XCTAssertFalse(progress.shouldOfferPairing(requiresPairing: InjectionEngine.pocketTrash.requiresPairing, credentialReady: false))
+        XCTAssertFalse(progress.showing); XCTAssertFalse(progress.completed); XCTAssertFalse(progress.deferred)
+        XCTAssertTrue(progress.shouldOfferPairing(requiresPairing: InjectionEngine.worseQuery.requiresPairing, credentialReady: false, engineSelected: true))
+    }
+    @MainActor
+    func testCompletingLocalGuideDoesNotSuppressLaterPairingGuideAcrossRestart() {
+        let defaults = settings(), progress = SetupProgress(defaults: defaults)
+        progress.start(localOnly: true); progress.acknowledgeDeveloper(true)
+        XCTAssertTrue(progress.finishLocal(targetReady: true))
+        let restored = SetupProgress(defaults: defaults)
+        XCTAssertTrue(restored.localCompleted); XCTAssertFalse(restored.completed)
+        XCTAssertTrue(restored.shouldOfferPairing(requiresPairing: true, credentialReady: false))
+        restored.start(); XCTAssertFalse(restored.localOnly); XCTAssertEqual(restored.step, .install)
+    }
+    @MainActor
+    func testPostponingManualLocalGuideDoesNotPostponePairing() {
+        let defaults = settings(), progress = SetupProgress(defaults: defaults)
+        progress.start(localOnly: true); progress.pause()
+        let restored = SetupProgress(defaults: defaults)
+        XCTAssertFalse(restored.deferred)
+        XCTAssertTrue(restored.shouldOfferPairing(requiresPairing: true, credentialReady: false))
+    }
+    @MainActor
+    func testExplicitEngineSelectionReoffersPostponedPairingButPassiveUpdatesDoNot() {
+        let progress = SetupProgress(defaults: settings())
+        progress.start(); progress.advance(vpnConnected: false); progress.pause()
+        XCTAssertFalse(progress.shouldOfferPairing(requiresPairing: true, credentialReady: false))
+        XCTAssertTrue(progress.shouldOfferPairing(requiresPairing: true, credentialReady: false, engineSelected: true))
+        progress.start(); XCTAssertEqual(progress.step, .vpn); XCTAssertFalse(progress.deferred)
+    }
+    @MainActor
+    func testReadyCredentialsSkipAutomaticGuideEvenAfterSelectingAPairingEngine() {
+        let progress = SetupProgress(defaults: settings())
+        for selected in [false, true] {
+            XCTAssertFalse(progress.shouldOfferPairing(requiresPairing: true, credentialReady: true, engineSelected: selected))
+            XCTAssertFalse(progress.shouldOfferPairing(requiresPairing: false, credentialReady: false, engineSelected: selected))
+        }
+    }
+    @MainActor
+    func testAmbiguousLegacyFlagsDoNotClaimPairingCompletionOrConsent() {
+        let defaults = settings()
+        defaults.set(true, forKey: "setup.completed"); defaults.set(true, forKey: "setup.deferred")
+        let progress = SetupProgress(defaults: defaults)
+        XCTAssertFalse(progress.completed); XCTAssertFalse(progress.deferred)
+        XCTAssertTrue(progress.shouldOfferPairing(requiresPairing: true, credentialReady: false))
+        XCTAssertFalse(progress.shouldOfferPairing(requiresPairing: true, credentialReady: true))
+        XCTAssertTrue(defaults.bool(forKey: "setup.completed")); XCTAssertTrue(defaults.bool(forKey: "setup.deferred"))
+        XCTAssertNil(defaults.object(forKey: "pairingConsentVersion"))
+    }
+    @MainActor
+    func testManualLocalGuidePreservesAnExistingPairingDeferral() {
+        let defaults = settings(), progress = SetupProgress(defaults: defaults)
+        progress.start(); progress.pause()
+        progress.start(localOnly: true); progress.acknowledgeDeveloper(true)
+        XCTAssertTrue(progress.finishLocal(targetReady: true))
+        XCTAssertTrue(progress.deferred); XCTAssertTrue(SetupProgress(defaults: defaults).deferred)
+    }
+    @MainActor
+    func testEngineChangeAndPausingAHiddenGuideDoNotPersistALaterChoice() {
+        let progress = SetupProgress(defaults: settings())
+        progress.pause(); XCTAssertFalse(progress.deferred)
+        progress.start(); progress.advance(vpnConnected: false); progress.dismissForEngineChange()
+        progress.pause(); XCTAssertFalse(progress.deferred); XCTAssertEqual(progress.step, .vpn)
     }
     func testExternalLinksUseOfficialStoreIDAndOnlyOpenVPNWithoutEnablingIt() {
         XCTAssertEqual(SetupLinks.vpnStore.host, "apps.apple.com")
