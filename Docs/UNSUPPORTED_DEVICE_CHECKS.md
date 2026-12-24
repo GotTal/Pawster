@@ -19,7 +19,7 @@ AirTraffic recovery calls. Existing installation and receipt checks remain in
 place. Local data, local Pocket cleanup and pairing retain their existing consent
 and availability rules; successful pairing does not enable wallpaper operations.
 
-## Current Linux validation
+## Initial Linux validation (historical)
 
 - Localization and bundled-document checks passed: two language packs, 464 keys.
 - Repository checks passed.
@@ -43,6 +43,15 @@ of the original identity, portable signing and rejection of a wrong key or
 passphrase. Actual export still requires the original Windows account, and
 official-key migration/signing remains pending secure transfer and an interactive
 passphrase check. See [key migration](KEY_MIGRATION.md).
+
+The statements above record the initial checks and their limits at that time.
+Subsequent work migrated the original release identity to encrypted PKCS#8 and
+used it for the published 0.3.2 Beta releases. Beta 3's
+[native build 44](https://github.com/GotTal/Pawster/actions/runs/51290451624)
+passed 153 Swift tests, 18 Rust tests (run twice), and 26 Python tests. Its public
+IPA and manifest signatures were independently verified with Python and OpenSSL,
+including a fresh download of the published attachments. These later automation
+and signing results do not establish real-device acceptance.
 
 ## iOS acceptance still required
 

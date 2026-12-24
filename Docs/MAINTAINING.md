@@ -18,6 +18,14 @@ Official publication needs an explicit maintainer decision and its own version/t
 
 Follow [release verification](VERIFYING_RELEASES.md) for key custody, pinned certificate identity, checksum manifests and detached signatures. Keep source archives, IPA and provenance bound to the successful commit. Never move an existing release tag or silently replace a release identity. The current signing tool refuses to overwrite a signed staging directory.
 
+Stable builds from main include the exact committed source archive beside the
+release-channel IPA. The stable upload job accepts four public metadata files;
+it verifies the pinned Ed25519 manifest before trusting the declared source,
+requires a successful native main build and matching stable IPA metadata, then
+uploads verified attachments without publishing the draft. The authorized
+maintainer publishes the complete draft as Latest after checking every asset.
+Private-key unlocking stays in the owner's terminal and never enters Actions.
+
 ## Community and evidence
 
 Keep labels used by issue forms available, including `localization` and `compatibility`. Newcomer tasks should have a narrow scope, clear file pointers and an achievable completion condition. Maintain the [compatibility table](COMPATIBILITY.md) using linked device reports; keep untested combinations marked accordingly. Use the [FAQ](FAQ.md) for recurring setup questions.

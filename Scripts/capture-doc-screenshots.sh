@@ -31,7 +31,7 @@ for language in en zh-Hans; do
       -AppleLanguages "($language)" -AppleLocale "$locale" \
       -appearance light -animatedBackgroundEnabled NO -diagnosticLogLimit 0 \
       -acceptedPolicyVersion "$consent" -acknowledgedRiskPolicyVersion "$consent" \
-      -setup.completed NO -setup.deferred "$deferred" -setup.step install
+      -setup.pairingCompleted NO -setup.pairingDeferred "$deferred" -setup.localCompleted NO -setup.step install
     sleep 3
     xcrun simctl io "$simulator" screenshot "build/DocumentationScreenshots/$language-$screen.png"
   done
