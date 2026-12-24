@@ -678,13 +678,31 @@ pub unsafe extern "C" fn tunnel_pair_usb(
     }
 }
 
+/// Numeric phase notifications only. No credentials, payloads or error text.
+/// Existing entry points pass None and preserve their original behavior.
+pub type ConnectionObserver = Option<std::sync::Arc<dyn Fn(u32) + Send + Sync>>;
+fn connection_phase(observer: &ConnectionObserver, phase: u32) {
+    if let Some(observer) = observer { observer(phase); }
+}
+
 pub async fn tunnel_create_remotexpc_multihost_async(
     socket_addr: SocketAddr,
     host: &str,
     rpf: &mut idevice::remote_pairing::RpPairingFile,
     extras: &[IpAddr],
 ) -> Result<(TcpAdapterHandle, RsdHandshake), TunnelFailure> {
+    tunnel_create_remotexpc_multihost_observed_async(socket_addr, host, rpf, extras, None).await
+}
+
+pub async fn tunnel_create_remotexpc_multihost_observed_async(
+    socket_addr: SocketAddr,
+    host: &str,
+    rpf: &mut idevice::remote_pairing::RpPairingFile,
+    extras: &[IpAddr],
+    observer: ConnectionObserver,
+) -> Result<(TcpAdapterHandle, RsdHandshake), TunnelFailure> {
     // RSD handshake to discover tunnel service
+    connection_phase(&observer, 2);
     let rsd_stream = tokio::net::TcpStream::connect(socket_addr)
         .await
         .map_err(|e| {
@@ -693,6 +711,7 @@ pub async fn tunnel_create_remotexpc_multihost_async(
                 IdeviceError::InternalError(format!("RSD connect {socket_addr}: {e}")),
             )
         })?;
+    connection_phase(&observer, 3);
     let rsd_handshake = RsdHandshake::new(rsd_stream)
         .await
         .map_err(|e| {
@@ -714,6 +733,7 @@ pub async fn tunnel_create_remotexpc_multihost_async(
 
     // Connect to tunnel service via RemoteXPC
     let ts_addr = std::net::SocketAddr::new(socket_addr.ip(), ts.port);
+    connection_phase(&observer, 4);
     let ts_stream = tokio::net::TcpStream::connect(ts_addr)
         .await
         .map_err(|e| {
@@ -722,6 +742,7 @@ pub async fn tunnel_create_remotexpc_multihost_async(
                 IdeviceError::InternalError(format!("tunnel service connect {ts_addr}: {e}")),
             )
         })?;
+    connection_phase(&observer, 5);
     let mut conn = RemoteXpcClient::new(ts_stream)
         .await
         .map_err(TunnelFailure::other)?;
@@ -734,12 +755,14 @@ pub async fn tunnel_create_remotexpc_multihost_async(
 
     // RPPairing over RemoteXPC
     let mut rpc = RemotePairingClient::new(conn, host);
+    connection_phase(&observer, 6);
     rpc.connect(rpf, async || "000000".to_string())
         .await
         .map_err(|e| {
             TunnelFailure::new(TunnelFailureKind::TunnelFailurePairVerify, e)
         })?;
 
+    connection_phase(&observer, 7);
     finish_tunnel(&mut rpc, socket_addr, extras).await
 }
 
@@ -749,7 +772,18 @@ pub async fn tunnel_create_rppairing_multihost_async(
     rpf: &mut idevice::remote_pairing::RpPairingFile,
     extras: &[IpAddr],
 ) -> Result<(TcpAdapterHandle, RsdHandshake), TunnelFailure> {
+    tunnel_create_rppairing_multihost_observed_async(socket_addr, host, rpf, extras, None).await
+}
+
+pub async fn tunnel_create_rppairing_multihost_observed_async(
+    socket_addr: SocketAddr,
+    host: &str,
+    rpf: &mut idevice::remote_pairing::RpPairingFile,
+    extras: &[IpAddr],
+    observer: ConnectionObserver,
+) -> Result<(TcpAdapterHandle, RsdHandshake), TunnelFailure> {
     info!("tunnel dial: opening the RPPairing connection to {socket_addr}");
+    connection_phase(&observer, 2);
     let stream = TcpStream::connect(socket_addr).await.map_err(|e| {
         warn!(
             "tunnel dial: RPPairing connect to {socket_addr} failed: {e} (kind {:?}, os error {:?})",
@@ -764,6 +798,7 @@ pub async fn tunnel_create_rppairing_multihost_async(
     let conn = RpPairingSocket::new(stream);
 
     let mut rpc = RemotePairingClient::new(conn, host);
+    connection_phase(&observer, 6);
     rpc.connect(rpf, async || "000000".to_string())
         .await
         .map_err(|e| {
@@ -771,6 +806,7 @@ pub async fn tunnel_create_rppairing_multihost_async(
             TunnelFailure::new(TunnelFailureKind::TunnelFailurePairVerify, e)
         })?;
 
+    connection_phase(&observer, 7);
     finish_tunnel(&mut rpc, socket_addr, extras).await
 }
 

@@ -202,13 +202,19 @@ private final class PairingAudio {
 final class DeviceQuery: @unchecked Sendable {
     private let lock = NSLock(); private var active: UInt64?
     func cancel() { lock.lock(); defer { lock.unlock() }; if let active { pb_operation_cancel(active) } }
-    func find(host: String, allowFallbacks: Bool = true, token: CancellationToken? = nil) throws -> String {
+    func find(host: String, allowFallbacks: Bool = true, token: CancellationToken? = nil, diagnostics: ((ConnectionDiagnostic) -> Void)? = nil) throws -> String {
         let id = pb_operation_new()
         lock.lock(); active = id; lock.unlock()
         defer { lock.lock(); active = nil; lock.unlock(); pb_operation_free(id) }
         try token?.check()
         var output: UnsafeMutablePointer<CChar>?; var failure: UnsafeMutablePointer<CChar>?
-        let rc = pb_find_container_with_policy(id, 35, AppFiles.pairing.path, host, allowFallbacks ? 1 : 0, &output, &failure)
+        let buffer = ConnectionDiagnosticBuffer()
+        defer { if let diagnostics { buffer.events.forEach(diagnostics) } }
+        let rc = withExtendedLifetime(buffer) {
+            pb_find_container_with_diagnostics(id, 35, AppFiles.pairing.path, host, allowFallbacks ? 1 : 0,
+                diagnostics == nil ? nil : ConnectionDiagnosticBuffer.callback,
+                Unmanaged.passUnretained(buffer).toOpaque(), &output, &failure)
+        }
         defer { pb_string_free(output); pb_string_free(failure) }
         guard rc == 0, let output else {
             let detail = failure.map { String(cString: $0) } ?? L10n.text("error.noDiagnostics")

@@ -1,5 +1,7 @@
 pub mod archive;
 #[cfg(feature = "device")]
+mod diagnostics;
+#[cfg(feature = "device")]
 mod airlift;
 #[cfg(feature = "device")]
 mod grappa;

@@ -12,6 +12,7 @@ type ALLogCallback = Option<extern "C" fn(*mut c_void, *const c_char)>;
 pub(crate) struct Logger {
     cb: ALLogCallback,
     ctx: *mut c_void,
+    diagnostics: Option<std::sync::Arc<crate::diagnostics::Diagnostics>>,
 }
 
 unsafe impl Send for Logger {}
@@ -22,6 +23,38 @@ impl Logger {
         Self {
             cb: None,
             ctx: std::ptr::null_mut(),
+            diagnostics: None,
+        }
+    }
+    async fn observe<T, E, F, Fut>(
+        &self,
+        peer: std::net::Ipv4Addr,
+        mode: u32,
+        budget: std::time::Duration,
+        operation: F,
+    ) -> Result<Result<T, E>, tokio::time::error::Elapsed>
+    where
+        F: FnOnce(idevice_ffi::tunnel_provider::ConnectionObserver) -> Fut,
+        Fut: std::future::Future<Output = Result<T, E>>,
+    {
+        if let Some(diagnostics) = &self.diagnostics {
+            diagnostics.attempt(peer, mode, budget, operation).await
+        } else {
+            tokio::time::timeout(budget, operation(None)).await
+        }
+    }
+    async fn session(
+        &self,
+        peer: std::net::Ipv4Addr,
+        lockdown: &mut LockdownClient,
+        pf: &PairingFile,
+    ) -> Result<bool, idevice::IdeviceError> {
+        if let Some(diagnostics) = &self.diagnostics {
+            diagnostics
+                .track(peer, 3, 9, lockdown.start_session(pf))
+                .await
+        } else {
+            lockdown.start_session(pf).await
         }
     }
     pub(crate) fn log(&self, msg: impl AsRef<str>) {
@@ -309,13 +342,21 @@ async fn try_lockdown(
         logger.log(format!(
             "airlift: connecting to lockdownd on {ip_str}:62078..."
         ));
-        match tokio::time::timeout(
-            std::time::Duration::from_millis(800),
-            LockdownClient::connect(&provider),
-        )
-        .await
+        match logger
+            .observe(
+                ip,
+                3,
+                std::time::Duration::from_millis(800),
+                |observer| async {
+                    if let Some(observer) = observer {
+                        observer(8);
+                    }
+                    LockdownClient::connect(&provider).await
+                },
+            )
+            .await
         {
-            Ok(Ok(mut lockdown)) => match lockdown.start_session(pf).await {
+            Ok(Ok(mut lockdown)) => match logger.session(ip, &mut lockdown, pf).await {
                 Ok(legacy) => {
                     logger.log(format!("airlift: connected to lockdownd on {ip_str}:62078 with TLS session (legacy={legacy})!"));
                     set_last_working_route(CachedRoute {
@@ -375,16 +416,17 @@ async fn try_rsd(
         logger.log(format!(
             "airlift: trying RSD tunnel on {ip_str}:{RSD_PORT} via RemoteXPC..."
         ));
-        match tokio::time::timeout(
-            std::time::Duration::from_millis(2500),
-            idevice_ffi::tunnel_provider::tunnel_create_remotexpc_multihost_async(
-                socket_addr,
-                "Airlift",
-                &mut rpf,
-                &extra_hosts,
-            ),
-        )
-        .await
+        match logger
+            .observe(ip, 1, std::time::Duration::from_millis(2500), |observer| {
+                idevice_ffi::tunnel_provider::tunnel_create_remotexpc_multihost_observed_async(
+                    socket_addr,
+                    "Airlift",
+                    &mut rpf,
+                    &extra_hosts,
+                    observer,
+                )
+            })
+            .await
         {
             Ok(Ok((adapter, handshake))) => {
                 logger.log(format!(
@@ -412,15 +454,7 @@ async fn try_rsd(
                     logger.log(format!(
                         "airlift: fallback trying raw RPPairing on {ip_str}:{RSD_PORT}..."
                     ));
-                    match tokio::time::timeout(
-                        std::time::Duration::from_millis(2500),
-                        idevice_ffi::tunnel_provider::tunnel_create_rppairing_multihost_async(
-                            socket_addr,
-                            "Airlift",
-                            &mut rpf,
-                            &extra_hosts,
-                        ),
-                    )
+                    match logger.observe(ip, 2, std::time::Duration::from_millis(2500), |observer| idevice_ffi::tunnel_provider::tunnel_create_rppairing_multihost_observed_async(socket_addr, "Airlift", &mut rpf, &extra_hosts, observer))
                     .await
                     {
                         Ok(Ok((adapter, handshake))) => {
@@ -487,15 +521,7 @@ pub(crate) async fn connect_tunnel(
                             "airlift: fast-reconnecting to RSD on {}:{RSD_PORT} (raw RPPairing)...",
                             cached.host
                         ));
-                        if let Ok(Ok((adapter, handshake))) = tokio::time::timeout(
-                            std::time::Duration::from_millis(2000),
-                            idevice_ffi::tunnel_provider::tunnel_create_rppairing_multihost_async(
-                                socket_addr,
-                                "Airlift",
-                                &mut rpf,
-                                &extra_hosts,
-                            ),
-                        )
+                        if let Ok(Ok((adapter, handshake))) = logger.observe(ip, 2, std::time::Duration::from_millis(2000), |observer| idevice_ffi::tunnel_provider::tunnel_create_rppairing_multihost_observed_async(socket_addr, "Airlift", &mut rpf, &extra_hosts, observer))
                         .await
                         {
                             logger.log(format!(
@@ -512,15 +538,7 @@ pub(crate) async fn connect_tunnel(
                             "airlift: fast-reconnecting to RSD on {}:{RSD_PORT} (RemoteXPC)...",
                             cached.host
                         ));
-                        if let Ok(Ok((adapter, handshake))) = tokio::time::timeout(
-                            std::time::Duration::from_millis(2000),
-                            idevice_ffi::tunnel_provider::tunnel_create_remotexpc_multihost_async(
-                                socket_addr,
-                                "Airlift",
-                                &mut rpf,
-                                &extra_hosts,
-                            ),
-                        )
+                        if let Ok(Ok((adapter, handshake))) = logger.observe(ip, 1, std::time::Duration::from_millis(2000), |observer| idevice_ffi::tunnel_provider::tunnel_create_remotexpc_multihost_observed_async(socket_addr, "Airlift", &mut rpf, &extra_hosts, observer))
                         .await
                         {
                             logger.log(format!(
@@ -543,13 +561,21 @@ pub(crate) async fn connect_tunnel(
                             "airlift: fast-reconnecting to Lockdown on {}:62078...",
                             cached.host
                         ));
-                        if let Ok(Ok(mut lockdown)) = tokio::time::timeout(
-                            std::time::Duration::from_millis(1500),
-                            LockdownClient::connect(&provider),
-                        )
-                        .await
+                        if let Ok(Ok(mut lockdown)) = logger
+                            .observe(
+                                ip,
+                                3,
+                                std::time::Duration::from_millis(1500),
+                                |observer| async {
+                                    if let Some(observer) = observer {
+                                        observer(8);
+                                    }
+                                    LockdownClient::connect(&provider).await
+                                },
+                            )
+                            .await
                         {
-                            if let Ok(legacy) = lockdown.start_session(pf).await {
+                            if let Ok(legacy) = logger.session(ip, &mut lockdown, pf).await {
                                 logger.log(format!(
                                     "airlift: connected via cached Lockdown route on {}:62078 ✅",
                                     cached.host
@@ -635,6 +661,15 @@ pub async fn find(
     host: String,
     allow_fallbacks: bool,
 ) -> Result<String, String> {
+    find_observed(pairing_path, host, allow_fallbacks, None).await
+}
+
+pub async fn find_observed(
+    pairing_path: String,
+    host: String,
+    allow_fallbacks: bool,
+    diagnostics: Option<std::sync::Arc<crate::diagnostics::Diagnostics>>,
+) -> Result<String, String> {
     let ip: std::net::Ipv4Addr = host.parse().map_err(|_| "Invalid tunnel IPv4 address")?;
     if ip.is_loopback() || ip.is_unspecified() || !ip.is_private() {
         return Err("Use a private VPN gateway address".into());
@@ -647,6 +682,7 @@ pub async fn find(
     let logger = Logger {
         cb: None,
         ctx: std::ptr::null_mut(),
+        diagnostics,
     };
     exploit_find_container(pairing_path, "com.apple.PosterBoard".into(), &logger).await
 }

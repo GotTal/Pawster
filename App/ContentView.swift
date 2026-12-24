@@ -24,14 +24,18 @@ struct ContentView: View {
     @State private var logFile: URL?
     @State private var showPolicyNotice = false
     @State private var didShowPolicyNotice = false
+    @State private var compatibilityNotice = CompatibilityNoticeState()
+    @State private var showCompatibilityNotice = false
     @State private var confirmForgetPairing = false
     @State private var confirmWithdrawConsent = false
     @State private var confirmPairingConsent = false
     @State private var pendingPairingOperation: (() -> Void)?
     @StateObject private var setup = SetupProgress()
     @State private var pendingSetup = false
+    @State private var pendingEngineSetup = false
     var dataActionsLocked: Bool { model.busy || pairing.running }
     var locked: Bool { dataActionsLocked || !preferences.hasConsent }
+    private var wallpaperActionsLocked: Bool { locked || !model.supportsWallpapers }
     private var injectionUnavailable: Bool {
         locked || model.availableEngines.isEmpty || model.selected.isEmpty ||
         (model.selectedEngine.requiresPairing ? !pairing.hasCredentials : !model.pocketTargetReady)
@@ -39,45 +43,17 @@ struct ContentView: View {
     private var shouldMonitorVPN: Bool {
         preferences.hasConsent && (model.selectedEngine.requiresPairing || preferences.hasPairingConsent)
     }
+    private var pairingReadyForSetup: Bool { preferences.hasPairingConsent && pairing.credentialState == .ready }
     private func requestInjectionConsent(for engine: InjectionEngine, operation: @escaping () -> Void) {
         if engine.requiresPairing { requestPairingConsent(operation) }
         else { operation() } // Local operations still enforce overall risk consent in AppModel.
     }
     var body: some View {
-        TabView(selection: $selectedTab) {
-            NavigationStack { wallpapers }.tabItem { Label(L10n.text("tab.wallpapers"), systemImage: "photo.on.rectangle") }.tag(Tab.wallpapers)
-            NavigationStack { connection }.tabItem { Label(L10n.text("tab.connection"), systemImage: "link") }.tag(Tab.connection)
-            NavigationStack { settings }.tabItem { Label(L10n.text("tab.settings"), systemImage: "gearshape") }.tag(Tab.settings)
-        }
-        .preferredColorScheme(preferences.appearance.colorScheme)
-        .onAppear {
-            pairing.refreshCredentials(allowInspection: preferences.hasPairingConsent)
-            if !didShowPolicyNotice {
-                overrideDraft = vpn.overridePeerIP ?? ""
-                showPolicyNotice = !preferences.hasConsent; didShowPolicyNotice = true
-            }
-            offerSetupIfNeeded()
-        }
-        .onChange(of: preferences.hasConsent) { _, granted in
-            if granted { offerSetupIfNeeded() }
-            else { setup.pause() }
-        }
-        .onChange(of: preferences.logLimit) { _, _ in model.trimLogs() }
-        .onChange(of: preferences.hasPairingConsent) { _, granted in pairing.refreshCredentials(allowInspection: granted) }
-        .onChange(of: vpn.overridePeerIP) { _, value in overrideDraft = value ?? "" }
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active { vpn.resetStatus() }
-        }
-        .task(id: scenePhase == .active && shouldMonitorVPN) {
-            guard scenePhase == .active, shouldMonitorVPN else { vpn.resetStatus(); return }
-            while !Task.isCancelled {
-                await vpn.refresh()
-                do { try await Task.sleep(for: .seconds(2)) } catch { return }
-            }
-        }
+        contentWithLifecycle
         .sheet(isPresented: $showPolicyNotice, onDismiss: {
             if preferences.hasConsent { offerSetupIfNeeded() }
             else { pendingSetup = false }
+            offerCompatibilityNoticeIfNeeded()
         }) {
             PolicyNoticeView(alreadyAccepted: preferences.hasConsent, accept: { risksAcknowledged in
                 guard preferences.acceptPolicies(risksAcknowledged: risksAcknowledged) else { return }
@@ -136,6 +112,7 @@ struct ContentView: View {
                                 .background(.tint, in: RoundedRectangle(cornerRadius: 16))
                         }
                         .buttonStyle(.plain)
+                        .disabled(locked || !model.availableEngines.contains(plan.engine))
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
@@ -146,6 +123,9 @@ struct ContentView: View {
             }
         }
         .alert(L10n.text("alert.operation"), isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) { Button(L10n.text("action.ok")) { model.error = nil } } message: { Text(model.error ?? "") }
+        .alert(L10n.text("compatibility.unsupportedTitle"), isPresented: $showCompatibilityNotice) {
+            Button(L10n.text("action.ok"), role: .cancel) { }
+        } message: { Text(unsupportedSystemMessage) }
         .confirmationDialog(L10n.text("airlift.retryTitle"), isPresented: Binding(get: { retryReceipt != nil }, set: { if !$0 { retryReceipt = nil } }), titleVisibility: .visible) {
             Button(L10n.text("airlift.retryConfirm")) {
                 if let receipt = retryReceipt { model.acknowledgeAirliftRetry(receipt) }
@@ -166,7 +146,7 @@ struct ContentView: View {
         .confirmationDialog(rollback ? L10n.text("rollback.confirmTitle") : L10n.text("registration.confirmTitle"), isPresented: $confirmReceipt, titleVisibility: .visible) {
             Button(rollback ? L10n.text("rollback.confirmAction") : L10n.text("registration.confirmAction"), role: rollback ? .destructive : nil) {
                 if let receipt = pendingReceipt { requestPairingConsent { model.updateReceipt(receipt, rollback: rollback) } }
-            }
+            }.disabled(locked || !(pendingReceipt.map { model.availableEngines.contains($0.engine) } ?? false))
         } message: {
             if rollback, let receipt = pendingReceipt {
                 Text(L10n.text("rollback.namedMessage", [L10n.date(receipt.createdAt),
@@ -201,6 +181,51 @@ struct ContentView: View {
                      preferences.animatedBackground && !model.busy && !pairing.running && guide.phase == .idle
                      && model.plan == nil && !showPolicyNotice && !showImporter && neoSpring.request == nil)
     }
+    private var contentWithLifecycle: some View {
+        TabView(selection: $selectedTab) {
+            NavigationStack { wallpapers }.tabItem { Label(L10n.text("tab.wallpapers"), systemImage: "photo.on.rectangle") }.tag(Tab.wallpapers)
+            NavigationStack { connection }.tabItem { Label(L10n.text("tab.connection"), systemImage: "link") }.tag(Tab.connection)
+            NavigationStack { settings }.tabItem { Label(L10n.text("tab.settings"), systemImage: "gearshape") }.tag(Tab.settings)
+        }
+        .preferredColorScheme(preferences.appearance.colorScheme)
+        .onAppear {
+            pairing.refreshCredentials(allowInspection: preferences.hasPairingConsent)
+            if !didShowPolicyNotice {
+                overrideDraft = vpn.overridePeerIP ?? ""
+                showPolicyNotice = !preferences.hasConsent; didShowPolicyNotice = true
+            }
+            offerSetupIfNeeded()
+            offerCompatibilityNoticeIfNeeded()
+        }
+        .onChange(of: preferences.hasConsent) { _, granted in
+            if granted { offerSetupIfNeeded() }
+            else { setup.pause() }
+        }
+        .onChange(of: preferences.logLimit) { _, _ in model.trimLogs() }
+        .onChange(of: preferences.hasPairingConsent) { _, granted in pairing.refreshCredentials(allowInspection: granted) }
+        .onChange(of: model.selectedEngine) { _, engine in
+            if !dataActionsLocked { setup.dismissForEngineChange() }
+            pendingEngineSetup = engine.requiresPairing && !pairingReadyForSetup
+            offerSetupIfNeeded()
+        }
+        .onChange(of: dataActionsLocked) { _, locked in if !locked { offerSetupIfNeeded() } }
+        .onChange(of: vpn.overridePeerIP) { _, value in overrideDraft = value ?? "" }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { vpn.resetStatus() }
+            else { offerSetupIfNeeded(); offerCompatibilityNoticeIfNeeded() }
+        }
+        .onChange(of: model.error) { _, error in
+            if error == nil { offerSetupIfNeeded(); offerCompatibilityNoticeIfNeeded() }
+        }
+        .task(id: scenePhase == .active && shouldMonitorVPN) { await monitorVPN() }
+    }
+    private func monitorVPN() async {
+        guard scenePhase == .active, shouldMonitorVPN else { vpn.resetStatus(); return }
+        while !Task.isCancelled {
+            await vpn.refresh()
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+        }
+    }
     private func requestPairingConsent(_ operation: @escaping () -> Void) {
         guard preferences.hasConsent else { showPolicyNotice = true; return }
         if preferences.hasPairingConsent { operation() }
@@ -210,11 +235,37 @@ struct ContentView: View {
         guard !dataActionsLocked else { return }
         guard !model.availableEngines.isEmpty else { model.error = L10n.text("compatibility.wallpaperUnavailable"); return }
         guard preferences.hasConsent else { pendingSetup = true; showPolicyNotice = true; return }
-        selectedTab = .connection; setup.start()
+        selectedTab = .connection; setup.start(localOnly: !model.selectedEngine.requiresPairing)
     }
     private func offerSetupIfNeeded() {
-        guard preferences.hasConsent, !model.availableEngines.isEmpty, !dataActionsLocked, !setup.showing, pendingSetup || setup.shouldAutoStart else { return }
-        pendingSetup = false; openSetupGuide()
+        guard preferences.hasConsent, !model.availableEngines.isEmpty, !dataActionsLocked, !setup.showing,
+              !showPolicyNotice, model.error == nil, scenePhase == .active else { return }
+        let automatic = setup.shouldOfferPairing(requiresPairing: model.selectedEngine.requiresPairing,
+                                                credentialReady: pairingReadyForSetup, engineSelected: pendingEngineSetup)
+        guard pendingSetup || automatic else { return }
+        pendingSetup = false; pendingEngineSetup = false; openSetupGuide()
+    }
+    private func offerCompatibilityNoticeIfNeeded() {
+        if compatibilityNotice.presentIfNeeded(wallpaperSupported: model.supportsWallpapers,
+                                              policyVisible: showPolicyNotice, errorVisible: model.error != nil,
+                                              isActive: scenePhase == .active) {
+            showCompatibilityNotice = true
+        }
+    }
+    private var unsupportedSystemMessage: String {
+        let build = SystemVersion.currentBuild
+        let system = SystemVersion.current.text + (build.isEmpty ? "" : " (\(build))")
+        return L10n.text("compatibility.unsupportedMessage", [system])
+    }
+    @ViewBuilder private var compatibilityWarning: some View {
+        if !model.supportsWallpapers {
+            Section {
+                Label(L10n.text("compatibility.unsupportedTitle"), systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+                Text(L10n.text("compatibility.wallpaperUnavailable")).font(.footnote)
+                Button(L10n.text("compatibility.viewNotice")) { showCompatibilityNotice = true }
+            }
+        }
     }
     @ViewBuilder private var operationStatus: some View {
         if model.busy || !model.status.isEmpty {
@@ -226,6 +277,7 @@ struct ContentView: View {
     }
     private var wallpapers: some View {
         List {
+            compatibilityWarning
             Section {
                 Label(L10n.text("app.name"), systemImage: "sparkles").font(.title2.bold())
                 if !preferences.hasConsent { Button(L10n.text("action.readIntroduction")) { showPolicyNotice = true } }
@@ -281,9 +333,9 @@ struct ContentView: View {
             operationStatus
             Section {
                 Button(L10n.text("neoSpring.action"), systemImage: "arrow.clockwise") { model.requestNeoSpring() }
-                    .foregroundStyle(.secondary).disabled(locked)
+                    .foregroundStyle(.secondary).disabled(wallpaperActionsLocked)
                 Toggle(L10n.text("neoSpring.automatic"), isOn: automaticRefreshBinding)
-                    .toggleStyle(CheckboxToggleStyle()).disabled(locked || model.selectedEngine.isWriteOnly)
+                    .toggleStyle(CheckboxToggleStyle()).disabled(wallpaperActionsLocked || model.selectedEngine.isWriteOnly)
                 if model.selectedEngine == .airlift { Text(L10n.text("airlift.manualRefresh")).font(.footnote).foregroundStyle(.secondary) }
                 if model.selectedEngine == .pocketTrash { Text(L10n.text("pocket.manualRefresh")).font(.footnote).foregroundStyle(.secondary) }
             } header: { Text(L10n.text("neoSpring.section")) } footer: { Text(L10n.text("neoSpring.explanation")) }
@@ -296,16 +348,17 @@ struct ContentView: View {
                     startPairing: { requestPairingConsent { pairing.start() } },
                     importPairing: { requestPairingConsent { importingPair = true; showImporter = true } },
                     useSavedPairing: { requestPairingConsent { pairing.refreshCredentials(allowInspection: true) } },
-                    localOnly: model.selectedEngine == .pocketTrash, pocketPath: $model.manualPath,
+                    localOnly: setup.localOnly, pocketPath: $model.manualPath,
                     completePocketSetup: { if model.configurePocketTarget() { setup.finishLocal(targetReady: true) } })
             } else { connectionDetails }
         }
     }
     private var connectionDetails: some View {
         List {
+            compatibilityWarning
             Section {
                 Button { openSetupGuide() } label: { Label(L10n.text("onboarding.title"), systemImage: "sparkles") }
-                    .disabled(dataActionsLocked)
+                    .disabled(dataActionsLocked || !model.supportsWallpapers)
             }
             if model.selectedEngine == .pocketTrash {
                 Section(L10n.text("pocket.targetTitle")) {
@@ -407,7 +460,10 @@ struct ContentView: View {
         }.pawsterBackground().navigationTitle(L10n.text("connection.title"))
     }
     private var automaticRefreshBinding: Binding<Bool> {
-        Binding(get: { neoSpring.automatic }, set: { neoSpring.requestAutomatic($0) })
+        Binding(get: { neoSpring.automatic && model.supportsWallpapers && !model.selectedEngine.isWriteOnly }, set: { enabled in
+            guard !enabled || (!wallpaperActionsLocked && !model.selectedEngine.isWriteOnly) else { return }
+            neoSpring.requestAutomatic(enabled)
+        })
     }
     private var vpnSection: some View {
         Section {
@@ -455,6 +511,7 @@ struct ContentView: View {
     }
     private var history: some View {
         List {
+            compatibilityWarning
             if model.receipts.isEmpty { Text(L10n.text("history.empty")) }
             ForEach(model.receipts) { receipt in
                 Section(L10n.date(receipt.createdAt)) {
@@ -465,12 +522,15 @@ struct ContentView: View {
                     if let refresh = receipt.refresh { LabeledContent(L10n.text("history.registration"), value: refresh.state == "written" ? L10n.text("history.filesVerified") : L10n.text("history.interrupted")) }
                     if let failure = receipt.failure { Text(failure).foregroundStyle(.red).font(.caption) }
                     ReceiptDetailsView(receipt: receipt)
+                    if !model.availableEngines.contains(receipt.engine) {
+                        Text(L10n.text("compatibility.receiptUnavailable")).font(.footnote).foregroundStyle(.secondary)
+                    }
                     if receipt.engine == .airlift {
                         Text(L10n.text("airlift.historyHelp")).font(.footnote).foregroundStyle(.secondary)
                         if receipt.airliftRecoveryCompleted == true {
                             Label(L10n.text("airlift.recovered"), systemImage: "checkmark.circle").font(.footnote)
                         } else {
-                            Button(L10n.text("airlift.recoverAction")) { requestPairingConsent { model.recoverAirlift(receipt) } }.disabled(locked)
+                            Button(L10n.text("airlift.recoverAction")) { requestPairingConsent { model.recoverAirlift(receipt) } }.disabled(locked || !model.availableEngines.contains(receipt.engine))
                         }
                         if receipt.airliftRetryAcknowledged != true {
                             Button(L10n.text("airlift.retryTitle")) { retryReceipt = receipt }.disabled(locked)
@@ -488,10 +548,10 @@ struct ContentView: View {
                         }
                     }
                     if !receipt.engine.isWriteOnly, receipt.state == "filesVerified", receipt.refresh == nil {
-                        Button(L10n.text("action.refreshRegistration")) { pendingReceipt = receipt; rollback = false; confirmReceipt = true }.disabled(locked)
+                        Button(L10n.text("action.refreshRegistration")) { pendingReceipt = receipt; rollback = false; confirmReceipt = true }.disabled(locked || !model.availableEngines.contains(receipt.engine))
                     }
                     if !receipt.engine.isWriteOnly, receipt.state != "rolledBack" {
-                        Button(L10n.text("action.rollback"), role: .destructive) { pendingReceipt = receipt; rollback = true; confirmReceipt = true }.disabled(locked)
+                        Button(L10n.text("action.rollback"), role: .destructive) { pendingReceipt = receipt; rollback = true; confirmReceipt = true }.disabled(locked || !model.availableEngines.contains(receipt.engine))
                     }
                 }
             }
@@ -500,9 +560,10 @@ struct ContentView: View {
     }
     private var settings: some View {
         List {
+            compatibilityWarning
             Section(L10n.text("settings.tools")) {
                 Button { openSetupGuide() } label: { Label(L10n.text("onboarding.title"), systemImage: "sparkles") }
-                    .disabled(dataActionsLocked)
+                    .disabled(dataActionsLocked || !model.supportsWallpapers)
                 NavigationLink { history } label: { Label(L10n.text("history.title"), systemImage: "clock.arrow.circlepath") }
                 NavigationLink { diagnostics } label: { Label(L10n.text("diagnostics.title"), systemImage: "list.bullet.rectangle") }
             }
@@ -512,7 +573,7 @@ struct ContentView: View {
                 }
                 Toggle(L10n.text("settings.animatedBackground"), isOn: $preferences.animatedBackground)
                 Toggle(L10n.text("neoSpring.automatic"), isOn: automaticRefreshBinding)
-                    .toggleStyle(CheckboxToggleStyle()).disabled(locked || model.selectedEngine.isWriteOnly)
+                    .toggleStyle(CheckboxToggleStyle()).disabled(wallpaperActionsLocked || model.selectedEngine.isWriteOnly)
                 if model.selectedEngine.isWriteOnly {
                     Text(L10n.text(model.selectedEngine == .pocketTrash ? "pocket.manualRefresh" : "airlift.manualRefresh")).font(.footnote).foregroundStyle(.secondary)
                 }

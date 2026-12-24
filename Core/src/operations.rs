@@ -125,6 +125,32 @@ pub unsafe extern "C" fn pb_find_container_with_policy(
     output: *mut *mut c_char,
     error: *mut *mut c_char,
 ) -> i32 {
+    pb_find_container_with_diagnostics(
+        id,
+        seconds,
+        pairing_path,
+        host,
+        allow_fallbacks,
+        None,
+        std::ptr::null_mut(),
+        output,
+        error,
+    )
+}
+
+/// Callback and context are borrowed only until this synchronous call returns.
+#[no_mangle]
+pub unsafe extern "C" fn pb_find_container_with_diagnostics(
+    id: u64,
+    seconds: u32,
+    pairing_path: *const c_char,
+    host: *const c_char,
+    allow_fallbacks: u8,
+    callback: crate::diagnostics::Callback,
+    context: *mut c_void,
+    output: *mut *mut c_char,
+    error: *mut *mut c_char,
+) -> i32 {
     if output.is_null() || error.is_null() {
         return 2;
     }
@@ -132,6 +158,8 @@ pub unsafe extern "C" fn pb_find_container_with_policy(
     *error = std::ptr::null_mut();
     let path = opt_str(pairing_path, "");
     let host = opt_str(host, "10.7.0.1");
+    let diagnostics = crate::diagnostics::Diagnostics::new(callback, context, id);
+    let observer = Arc::clone(&diagnostics);
     let result = crate::ffi_util::run_with_large_stack("Pawster-query", move || {
         let _guard = QUERY_LOCK
             .lock()
@@ -139,10 +167,21 @@ pub unsafe extern "C" fn pb_find_container_with_policy(
         idevice_ffi::run_sync_local(bounded(
             id,
             seconds,
-            crate::network::find(path, host, allow_fallbacks != 0),
+            crate::network::find_observed(
+                path,
+                host,
+                allow_fallbacks != 0,
+                callback.map(|_| observer),
+            ),
         ))
     })
     .and_then(|r| r);
+    diagnostics.finish(match &result {
+        Ok(_) => 1,
+        Err(message) if message == "Cancelled" => 4,
+        Err(message) if message == "Operation timed out; check pairing and LocalDevVPN" => 3,
+        Err(_) => 2,
+    });
     match result {
         Ok(path) => {
             *output = cstr(path);

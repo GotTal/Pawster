@@ -10,10 +10,23 @@ on:
         description: Package an IPA after validation / 验证后打包 IPA
         type: boolean
         default: true
+      publish_signed_beta:
+        description: Upload verified signed build 44 beta assets / 上传已验签的 build 44 Beta 附件
+        type: boolean
+        default: false
+      upload_signed_release:
+        description: Upload verified signed stable-release assets / 上传已验签的正式版附件
+        type: boolean
+        default: false
+      signed_release_metadata:
+        description: Public signatures and metadata only; NEVER private keys / 仅公开签名与元数据，禁止私钥
+        type: string
+        default: ""
 permissions:
   contents: read
 jobs:
   scope:
+    if: github.event_name != 'workflow_dispatch' || (!inputs.publish_signed_beta && !inputs.upload_signed_release)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -47,9 +60,20 @@ jobs:
           xcodebuild -version
       - name: Check Swift types before compiling Rust
         run: |
-          xcrun swiftc -typecheck -parse-as-library -swift-version 5 \
+          if xcrun swiftc -typecheck -parse-as-library -swift-version 5 \
             -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -target arm64-apple-ios17.0 \
-            -import-objc-header App/Native/Bridge.h -I Core/include App/*.swift
+            -import-objc-header App/Native/Bridge.h -I Core/include App/*.swift > swift-typecheck.log 2>&1; then
+            cat swift-typecheck.log
+          else
+            cat swift-typecheck.log
+            python3 - <<'PY'
+          from pathlib import Path
+          for line in Path("swift-typecheck.log").read_text(errors="replace").splitlines()[:80]:
+              escaped = line.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print("::error::" + escaped)
+          PY
+            exit 1
+          fi
       - name: Validate language packs and offline documents
         run: python3 Scripts/check-localizations.py
       - name: Test release integrity verification
@@ -100,11 +124,18 @@ jobs:
         id: package
         if: needs.scope.outputs.package == 'true'
         run: bash Scripts/build-ipa.sh
+      - name: Archive the exact stable-release sources
+        if: needs.scope.outputs.package == 'true' && github.ref == 'refs/heads/main'
+        env:
+          RELEASE_ARTIFACT: ${{ steps.package.outputs.artifact_name }}
+        run: git archive --format=tar.gz --prefix="$RELEASE_ARTIFACT/" --output="build/Packages/$RELEASE_ARTIFACT-source.tar.gz" HEAD
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         if: needs.scope.outputs.package == 'true'
         with:
           name: ${{ steps.package.outputs.artifact_name }}
-          path: build/Packages/*.ipa
+          path: |
+            build/Packages/*.ipa
+            build/Packages/*-source.tar.gz
           if-no-files-found: error
           retention-days: 14
       - name: Upload simulator test results
@@ -118,7 +149,7 @@ jobs:
   validation:
     name: iOS validation
     needs: [scope, ios]
-    if: always()
+    if: always() && (github.event_name != 'workflow_dispatch' || (!inputs.publish_signed_beta && !inputs.upload_signed_release))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -134,3 +165,45 @@ jobs:
           else
             test "$NATIVE_RESULT" = skipped
           fi
+  publish_signed_beta:
+    name: Upload signed Beta assets
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_signed_beta && github.repository == 'GotTal/Pawster' && github.ref == 'refs/heads/testing/unsupported-device-notice'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Prepare public signature verification
+        run: |
+          git show 6b90b023ebfceffa51f71be564d5df1685abf936:Scripts/requirements-release.txt > "$RUNNER_TEMP/pawster-release-requirements.txt"
+          python3 -m pip install -r "$RUNNER_TEMP/pawster-release-requirements.txt"
+      - name: Verify and upload signed Beta assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAWSTER_SIGNED_RELEASE_METADATA: ${{ inputs.signed_release_metadata }}
+        run: python3 Scripts/publish-signed-beta.py --upload-only
+  upload_signed_release:
+    name: Upload signed stable-release assets
+    if: github.event_name == 'workflow_dispatch' && inputs.upload_signed_release && github.repository == 'GotTal/Pawster' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Prepare public signature verification
+        run: python3 -m pip install -r Scripts/requirements-release.txt
+      - name: Verify and upload signed stable-release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAWSTER_SIGNED_RELEASE_METADATA: ${{ inputs.signed_release_metadata }}
+        run: python3 Scripts/publish-signed-release.py --upload-only

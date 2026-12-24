@@ -65,7 +65,15 @@ Verify **before** importing into SideStore. Re-signing changes the IPA, so the o
 
 ## Maintainer key custody
 
-Private-key operations in `Scripts/release-integrity.py` require Windows and the original signing user's DPAPI context. Only the encrypted private-key blob is stored locally, outside the repository. No private key is supplied to Actions or Release assets. A DPAPI blob alone is not a portable backup: protect the Windows account and its recovery material. Loss of the signing identity requires an announced key rotation; never silently replace the published certificate.
+The original private-key storage uses Windows and the signing user's DPAPI context.
+`Scripts/release-integrity.py export-key` can migrate that same key to a
+passphrase-encrypted PKCS#8 file for a trusted Windows, macOS or Linux signing
+machine. See [private-key migration](KEY_MIGRATION.md). The certificate and its
+pinned fingerprint stay unchanged. Keep both key formats outside Git checkouts
+and release staging folders; no private key is supplied to Actions or Release
+assets. A DPAPI blob alone is not a portable backup: protect the original Windows
+account and recovery material. Loss of the signing identity requires an announced
+key rotation; never silently replace the published certificate.
 
 ## 验签说明
 
@@ -79,4 +87,4 @@ Release 使用独立 **Ed25519 公私钥**为原始 IPA 和 `SHA256SUMS` 清单�
 
 清单包含明确附带的源码归档 `Pawster-VERSION-source.tar.gz`，不包含 GitHub 自动生成的源码下载。`release.json` 记录来源提交、构建记录和安装包摘要。签名不代表软件没有缺陷、构建可复现或所有机型已验证。
 
-请在 SideStore 重签**之前**完成验签；重签会改变文件，重签后的 IPA 不再匹配原始发布签名。私钥仅在发布者本机通过 Windows 当前用户 DPAPI 加密保存，不进入仓库或 GitHub Actions；公钥轮换会另行公告。
+请在 SideStore 重签**之前**完成验签；重签会改变文件，重签后的 IPA 不再匹配原始发布签名。原私钥通过 Windows 当前用户 DPAPI 加密保存，也可按[迁移说明](KEY_MIGRATION.md)导出为口令加密的 PKCS#8 文件，在可信机器上继续使用同一密钥。私钥不进入仓库、GitHub Actions 或 Release；公钥轮换会另行公告。
