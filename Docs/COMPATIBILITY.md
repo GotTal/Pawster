@@ -12,6 +12,7 @@ The table describes the current engine policy, not universal device acceptance. 
 | 27.0–27.0.1; 27.2 beta 1/2 (`24B5084k`, `24B5089g`) | `worse_query` default; experimental AirTraffic selectable | Native or imported | AirTraffic sends only; see its limitations below |
 | 27.0–27.2.1, including 27.2 beta 1–2 | `worse_query` | Native or imported | Earlier 27.2.1 feedback exists; full current-release acceptance remains unconfirmed |
 | 27.3 beta 1 (`24C5037i`) | `worse_query` | Native or imported | Exact kernel build required; no other 27.3 build enabled |
+| 27.4 beta 1 (`24D5036h`, revised `24D5036l`) | No wallpaper engine enabled | Native or imported | Reported hotd0g compatibility is not an implemented Pawster engine; no support claim until a reviewed, maintainable provider and real-device evidence exist |
 | Other versions | Installation blocked | Pairing availability alone is not wallpaper support | Not claimed supported |
 
 当前表格描述代码启用的访问路径，不代表每个机型均已验收。历史反馈不能替代当前版本的完整实测，最低部署版本也不代表之后所有系统都可注入。
@@ -42,7 +43,7 @@ iOS 26 uses imported credentials only. Connection hides native pairing controls 
 
 双引擎系统默认 worse_query，手动选择按系统构建保存在本机；切换需重新验路径、生成计划。历史撤回/注册刷新继续使用原记录引擎，系统升级导致原引擎不兼容时会先行拒绝。iOS 26 在教程、连接页及后端均采用导入文件路径，不显示无法使用的本机配对设置步骤。
 
-Local resource and syntax checks are separate from native tests and device acceptance. This review has not built an IPA or executed the expanded native test cases. Follow [device validation](实机验证步骤.md) before claiming successful use on additional versions.
+Local resource and syntax checks are separate from native tests and device acceptance. iOS 27.4 beta 1 remains explicitly blocked by `EnginePolicy` because the repository has no supported, reviewable access provider for that build. Follow [device validation](实机验证步骤.md) before claiming successful use on additional versions.
 
 ## Share a device report / 提交实测
 

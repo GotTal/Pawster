@@ -66,6 +66,14 @@ final class PolicyTests: XCTestCase {
         XCTAssertThrowsError(try EnginePolicy.select(.init(major: 27, minor: 3, patch: 1), build: "24C5037i"))
         XCTAssertThrowsError(try EnginePolicy.select(version, build: "24C5037i", preferred: .badQuery))
     }
+
+    func testReported274Beta1BuildsRemainBlockedWithoutAnImplementedEngine() throws {
+        let version = SystemVersion(major: 27, minor: 4, patch: 0)
+        for build in ["24D5036h", "24D5036l", "", "24D5036H"] {
+            XCTAssertEqual(EnginePolicy.available(for: version, build: build), [], build)
+            XCTAssertThrowsError(try EnginePolicy.select(version, build: build), build)
+        }
+    }
     func testSettingsPairingAvailabilityIsIndependentOfWallpaperCompatibility() {
         XCTAssertFalse(PairingPolicy.supportsOnDevice(.init(major: 26, minor: 7, patch: 2)))
         XCTAssertTrue(PairingPolicy.supportsOnDevice(.init(major: 27, minor: 0, patch: 0)))
