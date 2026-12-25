@@ -108,7 +108,7 @@
   "consent.riskAcknowledgementHint": "Check this before selecting Agree and Enable. Checking it alone does not enable operations.",
   "consent.riskBackup": "Back up important data first. Select Not Now if you cannot accept device unavailability or data loss.",
   "consent.riskDamage": "Operations may corrupt system or wallpaper data, lose important data, break functions, crash the system interface, cause repeated restarts or prevent normal startup.",
-  "consent.riskMechanism": "bad_query and worse_query access sandbox-external files through unintended system behavior. AirTraffic temporarily changes Books sync state. The Pocket Poster method uses a temporary .Trash link and the system file-move service. Failures, interruption or an incorrect destination can affect system data. These are not official wallpaper installation APIs.",
+  "consent.riskMechanism": "bad_query, worse_query and the experimental hotd0g provider access sandbox-external files through unintended system behavior. AirTraffic temporarily changes Books sync state. The Pocket Poster method uses a temporary .Trash link and the system file-move service. Failures, interruption or an incorrect destination can affect system data. These are not official wallpaper installation APIs.",
   "consent.riskRecovery": "Severe problems may require a system restore or reinstall that erases device data. Some data may be unrecoverable. Verification, backups and rollback do not guarantee complete recovery.",
   "consent.riskTitle": "Important Risk Warning",
   "consent.title": "Before You Begin",

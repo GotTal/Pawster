@@ -108,7 +108,7 @@
   "consent.riskAcknowledgementHint": "主动勾选后，才可点击同意并启用；仅勾选不会立即开放功能。",
   "consent.riskBackup": "请先备份重要数据。无法接受设备不可用或数据丢失风险时，请选择暂不启用。",
   "consent.riskDamage": "可能造成系统或壁纸数据损坏、重要数据丢失、功能异常、系统界面崩溃、反复重启或无法正常启动。",
-  "consent.riskMechanism": "bad_query、worse_query 利用系统非预期行为访问沙盒外文件；AirTraffic 暂时修改 Books 同步状态；Pocket Poster 方式借助临时 .Trash 链接和系统文件移动服务。失败、中断或错误目标可能影响系统数据，这些方式均非官方壁纸安装接口。",
+  "consent.riskMechanism": "bad_query、worse_query 以及实验性的 hotd0g 访问后端利用系统非预期行为访问沙盒外文件；AirTraffic 暂时修改 Books 同步状态；Pocket Poster 方式借助临时 .Trash 链接和系统文件移动服务。失败、中断或错误目标可能影响系统数据，这些方式均非官方壁纸安装接口。",
   "consent.riskRecovery": "严重时可能需要恢复或重装系统，设备数据可能被清除或无法找回。校验、备份和撤回不能保证完整恢复。",
   "consent.riskTitle": "重要风险警告",
   "consent.title": "使用前说明",
