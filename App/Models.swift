@@ -46,13 +46,14 @@ enum EnginePolicy {
     // Keep named beta exceptions tied to their complete kernel build identifiers.
     static func available(for version: SystemVersion, build: String = "") -> [InjectionEngine] {
         var result: [InjectionEngine] = []
+        if (version >= .init(major: 15, minor: 0, patch: 0) && version < .init(major: 27, minor: 4, patch: 0)) ||
+            (version == .init(major: 27, minor: 4, patch: 0) && ["24D5036h", "24D5036l"].contains(build)) {
+            result.append(.hotdog)
+        }
         if (version >= .init(major: 26, minor: 0, patch: 0) && version <= .init(major: 26, minor: 7, patch: 2)) ||
             (version >= .init(major: 27, minor: 0, patch: 0) && version <= .init(major: 27, minor: 2, patch: 1)) ||
             (version == .init(major: 27, minor: 3, patch: 0) && build == "24C5037i") {
             result.append(.worseQuery)
-        }
-        if version == .init(major: 27, minor: 4, patch: 0) && ["24D5036h", "24D5036l"].contains(build) {
-            result.append(.hotdog)
         }
         if (version >= .init(major: 26, minor: 0, patch: 0) && version <= .init(major: 26, minor: 6, patch: 1)) ||
             (version == .init(major: 27, minor: 0, patch: 0) && build == "24A5390f") {
