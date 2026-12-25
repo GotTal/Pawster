@@ -289,6 +289,16 @@ final class AppModel: ObservableObject {
             status = L10n.text("pocket.pathOnly"); return true
         } catch { self.error = error.localizedDescription; return false }
     }
+
+    func configureHotdogCarrier(_ url: URL) {
+        guard !busy, selectedEngine == .hotdog else { return }
+        guard pb_hotdog_set_carrier_url(url) else {
+            error = L10n.text("hotdog.carrierInvalid")
+            return
+        }
+        status = L10n.text("hotdog.carrierSaved")
+        log(status)
+    }
     func cleanupPocket(_ receipt: TransactionReceipt) {
         guard let _ = begin(L10n.text("pocket.cleaning"), requiresConsent: false) else { return }
         let pocket = pocket

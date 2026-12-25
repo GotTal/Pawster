@@ -17,6 +17,7 @@ struct ContentView: View {
     @State private var showImporter = false
     @State private var importingPair = false
     @State private var importingPocketTarget = false
+    @State private var importingHotdogCarrier = false
     @State private var pendingReceipt: TransactionReceipt?
     @State private var retryReceipt: TransactionReceipt?
     @State private var rollback = false
@@ -75,12 +76,14 @@ struct ContentView: View {
             if model.selectedEngine == .pocketTrash, model.busy { model.cancel() }
         }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item]) { result in
-            defer { importingPocketTarget = false }
+            defer { importingPocketTarget = false; importingHotdogCarrier = false }
             switch result {
             case .success(let url):
                 if importingPocketTarget {
                     do { model.manualPath = try PocketTarget.read(url); _ = model.configurePocketTarget() }
                     catch { model.error = error.localizedDescription }
+                } else if importingHotdogCarrier {
+                    model.configureHotdogCarrier(url)
                 } else if importingPair { do { try pairing.importCredentials(url) } catch { model.error = error.localizedDescription } }
                 else { model.importWallpaper(url) }
             case .failure(let error): model.error = error.localizedDescription
@@ -454,6 +457,18 @@ struct ContentView: View {
                 if let container = model.container {
                     Label(L10n.text(model.selectedEngine == .pocketTrash ? "pocket.containerConfigured" : model.selectedEngine == .airlift ? "airlift.containerLocated" : "connection.verified", [container.source]),
                           systemImage: model.selectedEngine.isWriteOnly ? "location" : "checkmark.shield")
+                }
+            }
+            if model.selectedEngine == .hotdog {
+                Section(L10n.text("hotdog.setupTitle")) {
+                    Text(L10n.text("hotdog.warning")).font(.footnote).foregroundStyle(.orange)
+                    Button(L10n.text("hotdog.chooseCarrier")) {
+                        importingPair = false
+                        importingPocketTarget = false
+                        importingHotdogCarrier = true
+                        showImporter = true
+                    }.disabled(locked)
+                    Text(L10n.text("hotdog.carrierHelp")).font(.footnote).foregroundStyle(.secondary)
                 }
             }
             operationStatus

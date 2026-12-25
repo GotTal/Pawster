@@ -51,6 +51,7 @@ Pawster currently enables the following wallpaper installation paths:
 | 27.2 beta 1–2 (`24B5084k`, `24B5089g`) | `worse_query` default; experimental AirTraffic selectable | Native or imported |
 | Other 27.0–27.2.1 builds | `worse_query` | Native or imported |
 | 27.3 beta 1 (`24C5037i`) | `worse_query`; exact build required | Native or imported |
+| 27.4 beta 1 (`24D5036h`, revised `24D5036l`) | Experimental `hotd0g`; exact build required | Native or imported; File Provider carrier may be required |
 | Other versions | Installation unavailable | Pairing does not imply wallpaper support |
 
 On iOS 17.0–18.7.2, Pawster offers experimental installation through Trash. This path is also selectable on 26.0–26.1, where `worse_query` remains the default. Entering the PosterBoard UUID manually needs no pairing file or VPN; these are optional for path discovery. See [older-system setup](Docs/POCKET_POSTER.md).

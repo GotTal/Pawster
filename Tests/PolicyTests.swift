@@ -67,12 +67,24 @@ final class PolicyTests: XCTestCase {
         XCTAssertThrowsError(try EnginePolicy.select(version, build: "24C5037i", preferred: .badQuery))
     }
 
-    func testReported274Beta1BuildsRemainBlockedWithoutAnImplementedEngine() throws {
+    func testReported274Beta1BuildsSelectHotdogOnlyOnExactBuilds() throws {
         let version = SystemVersion(major: 27, minor: 4, patch: 0)
-        for build in ["24D5036h", "24D5036l", "", "24D5036H"] {
+        for build in ["24D5036h", "24D5036l"] {
+            XCTAssertEqual(EnginePolicy.available(for: version, build: build), [.hotdog], build)
+            XCTAssertEqual(try EnginePolicy.select(version, build: build), .hotdog)
+            XCTAssertEqual(try EnginePolicy.select(version, build: build, preferred: .hotdog), .hotdog)
+        }
+        for build in ["", "24D5036H", "24D5036m"] {
             XCTAssertEqual(EnginePolicy.available(for: version, build: build), [], build)
             XCTAssertThrowsError(try EnginePolicy.select(version, build: build), build)
+            XCTAssertThrowsError(try EnginePolicy.select(version, build: build, preferred: .hotdog), build)
         }
+    }
+
+    func testHotdogIsAReadWritePairedEngine() {
+        XCTAssertFalse(InjectionEngine.hotdog.isWriteOnly)
+        XCTAssertTrue(InjectionEngine.hotdog.requiresPairing)
+        XCTAssertEqual(InjectionEngine.hotdog.rawValue, "hotd0g")
     }
     func testSettingsPairingAvailabilityIsIndependentOfWallpaperCompatibility() {
         XCTAssertFalse(PairingPolicy.supportsOnDevice(.init(major: 26, minor: 7, patch: 2)))

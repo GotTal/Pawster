@@ -40,12 +40,19 @@ final class AccessBroker: ScopedAccess, @unchecked Sendable {
             handle = worse_query(path, group, false, false)
         case .badQuery:
             handle = path.withCString { p in bad_query(UnsafeMutablePointer(mutating: p), false, nil, false) }
+        case .hotdog:
+            handle = pb_hotdog_grant(path)
         case .airlift, .pocketTrash:
             throw BridgeError.message(L10n.text("error.airliftScopedAccess"))
         }
         guard handle >= 0 else { throw BridgeError.message(L10n.text("access.denied", [String(describing: engine.rawValue), String(describing: handle), String(describing: path)])) }
         defer {
-            if engine == .worseQuery { worse_query_release(handle) } else { bad_query_release(handle) }
+            switch engine {
+            case .worseQuery: worse_query_release(handle)
+            case .badQuery: bad_query_release(handle)
+            case .hotdog: pb_hotdog_release(handle)
+            case .airlift, .pocketTrash: break
+            }
         }
         return try operation()
     }

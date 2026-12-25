@@ -7,11 +7,16 @@ enum BridgeError: LocalizedError {
 }
 
 enum InjectionEngine: String, Codable, CaseIterable, Hashable {
-    case badQuery = "bad_query", worseQuery = "worse_query"
+    case badQuery = "bad_query", worseQuery = "worse_query", hotdog = "hotd0g"
     case airlift = "airlift"
     case pocketTrash = "pocket_trash"
     var title: String {
-        switch self { case .airlift: return "AirTraffic / Airlift"; case .pocketTrash: return "Pocket Poster / Trash"; default: return rawValue }
+        switch self {
+        case .airlift: return "AirTraffic / Airlift"
+        case .pocketTrash: return "Pocket Poster / Trash"
+        case .hotdog: return "hotd0g"
+        default: return rawValue
+        }
     }
     var isWriteOnly: Bool { self == .airlift || self == .pocketTrash }
     var requiresPairing: Bool { self != .pocketTrash }
@@ -45,6 +50,9 @@ enum EnginePolicy {
             (version >= .init(major: 27, minor: 0, patch: 0) && version <= .init(major: 27, minor: 2, patch: 1)) ||
             (version == .init(major: 27, minor: 3, patch: 0) && build == "24C5037i") {
             result.append(.worseQuery)
+        }
+        if version == .init(major: 27, minor: 4, patch: 0) && ["24D5036h", "24D5036l"].contains(build) {
+            result.append(.hotdog)
         }
         if (version >= .init(major: 26, minor: 0, patch: 0) && version <= .init(major: 26, minor: 6, patch: 1)) ||
             (version == .init(major: 27, minor: 0, patch: 0) && build == "24A5390f") {
