@@ -27,11 +27,50 @@ final class CompatibilityNoticeTests: XCTestCase {
     func testExactBetaBuildUsesEnginePolicyAndKeepsPairingIndependent() {
         let version = SystemVersion(major: 27, minor: 3, patch: 0)
         var state = CompatibilityNoticeState()
-        let supported = !EnginePolicy.available(for: version, build: "24C5037i").isEmpty
-        XCTAssertFalse(state.presentIfNeeded(wallpaperSupported: supported, policyVisible: false, errorVisible: false, isActive: true))
+
+        // Exact build supports both Hotdog and WorseQuery.
+        let exactEngines = EnginePolicy.available(
+            for: version, build: "24C5037i"
+        )
+        XCTAssertEqual(exactEngines, [.hotdog, .worseQuery])
+        XCTAssertFalse(state.presentIfNeeded(
+            wallpaperSupported: !exactEngines.isEmpty,
+            policyVisible: false,
+            errorVisible: false,
+            isActive: true
+        ))
         XCTAssertFalse(state.hasPresented)
-        let unknownBuildSupported = !EnginePolicy.available(for: version, build: "24C5037I").isEmpty
-        XCTAssertTrue(state.presentIfNeeded(wallpaperSupported: unknownBuildSupported, policyVisible: false, errorVisible: false, isActive: true))
+
+        // A mismatched build still supports Hotdog.
+        let unknownEngines = EnginePolicy.available(
+            for: version, build: "24C5037I"
+        )
+        XCTAssertEqual(unknownEngines, [.hotdog])
+        XCTAssertFalse(state.presentIfNeeded(
+            wallpaperSupported: !unknownEngines.isEmpty,
+            policyVisible: false,
+            errorVisible: false,
+            isActive: true
+        ))
+        XCTAssertFalse(state.hasPresented)
+
+        // Settings pairing remains independent of engine compatibility.
         XCTAssertTrue(PairingPolicy.supportsOnDevice(version))
+
+        // A genuinely unsupported build triggers the notice.
+        let unsupportedVersion = SystemVersion(
+            major: 27, minor: 4, patch: 0
+        )
+        let unsupportedEngines = EnginePolicy.available(
+            for: unsupportedVersion, build: "24D5036H"
+        )
+        XCTAssertTrue(unsupportedEngines.isEmpty)
+        XCTAssertTrue(state.presentIfNeeded(
+            wallpaperSupported: !unsupportedEngines.isEmpty,
+            policyVisible: false,
+            errorVisible: false,
+            isActive: true
+        ))
+        XCTAssertTrue(state.hasPresented)
     }
 }
