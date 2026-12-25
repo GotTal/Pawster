@@ -17,30 +17,42 @@ final class PolicyTests: XCTestCase {
     }
     func testEngineBoundariesDoNotAssumeFutureSupport() throws {
         let cases: [(SystemVersion, [InjectionEngine])] = [
-            (.init(major: 25, minor: 9, patch: 9), []),
-            (.init(major: 26, minor: 0, patch: 0), [.worseQuery, .badQuery, .pocketTrash]),
-            (.init(major: 26, minor: 6, patch: 1), [.worseQuery, .badQuery]),
-            (.init(major: 26, minor: 6, patch: 2), [.worseQuery]),
-            (.init(major: 26, minor: 7, patch: 2), [.worseQuery]),
-            (.init(major: 26, minor: 7, patch: 3), []),
-            (.init(major: 26, minor: 8, patch: 0), []),
-            (.init(major: 27, minor: 0, patch: 0), [.worseQuery, .airlift]),
-            (.init(major: 27, minor: 0, patch: 1), [.worseQuery, .airlift]),
-            (.init(major: 27, minor: 1, patch: 0), [.worseQuery]),
-            (.init(major: 27, minor: 2, patch: 0), [.worseQuery]),
-            (.init(major: 27, minor: 2, patch: 1), [.worseQuery]),
-            (.init(major: 27, minor: 2, patch: 2), []),
-            (.init(major: 27, minor: 3, patch: 0), []),
+            (.init(major: 14, minor: 9, patch: 9), []),
+            (.init(major: 15, minor: 0, patch: 0), [.hotdog]),
+            (.init(major: 25, minor: 9, patch: 9), [.hotdog]),
+            (.init(major: 26, minor: 0, patch: 0), [.hotdog, .worseQuery, .badQuery, .pocketTrash]),
+            (.init(major: 26, minor: 1, patch: 0), [.hotdog, .worseQuery, .badQuery, .pocketTrash]),
+            (.init(major: 26, minor: 1, patch: 1), [.hotdog, .worseQuery, .badQuery]),
+            (.init(major: 26, minor: 6, patch: 1), [.hotdog, .worseQuery, .badQuery]),
+            (.init(major: 26, minor: 6, patch: 2), [.hotdog, .worseQuery]),
+            (.init(major: 26, minor: 7, patch: 2), [.hotdog, .worseQuery]),
+            (.init(major: 26, minor: 7, patch: 3), [.hotdog]),
+            (.init(major: 26, minor: 8, patch: 0), [.hotdog]),
+            (.init(major: 27, minor: 0, patch: 0), [.hotdog, .worseQuery, .airlift]),
+            (.init(major: 27, minor: 0, patch: 1), [.hotdog, .worseQuery, .airlift]),
+            (.init(major: 27, minor: 1, patch: 0), [.hotdog, .worseQuery]),
+            (.init(major: 27, minor: 2, patch: 0), [.hotdog, .worseQuery]),
+            (.init(major: 27, minor: 2, patch: 1), [.hotdog, .worseQuery]),
+            (.init(major: 27, minor: 2, patch: 2), [.hotdog]),
+            (.init(major: 27, minor: 3, patch: 0), [.hotdog]),
+            (.init(major: 27, minor: 3, patch: 1), [.hotdog]),
+            (.init(major: 27, minor: 4, patch: 0), []),
+            (.init(major: 27, minor: 4, patch: 1), []),
             (.init(major: 28, minor: 0, patch: 0), [])
         ]
         for (version, engines) in cases {
             XCTAssertEqual(EnginePolicy.available(for: version), engines, version.text)
-            if engines.isEmpty { XCTAssertThrowsError(try EnginePolicy.select(version), version.text) }
-            else { XCTAssertEqual(try EnginePolicy.select(version), .worseQuery, version.text) }
+            if let expectedDefault = engines.first {
+                XCTAssertEqual(try EnginePolicy.select(version), expectedDefault, version.text)
+            } else {
+                XCTAssertThrowsError(try EnginePolicy.select(version), version.text)
+            }
         }
     }
     func testManualSelectionOnlyAllowsCompatibleEnginesWithoutSilentFallback() throws {
         let overlap = SystemVersion(major: 26, minor: 6, patch: 1)
+        XCTAssertEqual(try EnginePolicy.select(overlap), .hotdog)
+        XCTAssertEqual(try EnginePolicy.select(overlap, preferred: .hotdog), .hotdog)
         XCTAssertEqual(try EnginePolicy.select(overlap, preferred: .badQuery), .badQuery)
         XCTAssertEqual(try EnginePolicy.select(overlap, preferred: .worseQuery), .worseQuery)
         for version in [SystemVersion(major: 26, minor: 6, patch: 2), .init(major: 27, minor: 0, patch: 1), .init(major: 27, minor: 2, patch: 0)] {
@@ -49,21 +61,29 @@ final class PolicyTests: XCTestCase {
     }
     func testBadQueryBeta4RequiresExactBuildRatherThanUserConfirmation() throws {
         let version = SystemVersion(major: 27, minor: 0, patch: 0)
-        XCTAssertEqual(EnginePolicy.available(for: version, build: "24A5390f"), [.worseQuery, .badQuery, .airlift])
-        XCTAssertEqual(try EnginePolicy.select(version, build: "24A5390f"), .worseQuery)
+        XCTAssertEqual(EnginePolicy.available(for: version, build: "24A5390f"), [.hotdog, .worseQuery, .badQuery, .airlift])
+        XCTAssertEqual(try EnginePolicy.select(version, build: "24A5390f"), .hotdog)
         XCTAssertEqual(try EnginePolicy.select(version, build: "24A5390f", preferred: .badQuery), .badQuery)
-        for build in ["", "24A5390g", "24A5380h", "24A437", "24A5390f "] {
+        for build in ["", "24A5390g", "24A5380h", "24A437", "24A5390F", "24A5390f "] {
+            XCTAssertEqual(EnginePolicy.available(for: version, build: build), [.hotdog, .worseQuery, .airlift], build)
             XCTAssertThrowsError(try EnginePolicy.select(version, build: build, preferred: .badQuery), build)
         }
         XCTAssertThrowsError(try EnginePolicy.select(.init(major: 27, minor: 0, patch: 1), build: "24A5390f", preferred: .badQuery))
     }
     func testWorseQuery273Beta1DoesNotEnableOther273Builds() throws {
         let version = SystemVersion(major: 27, minor: 3, patch: 0)
-        XCTAssertEqual(try EnginePolicy.select(version, build: "24C5037i"), .worseQuery)
+        XCTAssertEqual(EnginePolicy.available(for: version, build: "24C5037i"), [.hotdog, .worseQuery])
+        XCTAssertEqual(try EnginePolicy.select(version, build: "24C5037i"), .hotdog)
+        XCTAssertEqual(try EnginePolicy.select(version, build: "24C5037i", preferred: .worseQuery), .worseQuery)
         for build in ["", "24C5037I", "24C5038i", "24C5037i "] {
-            XCTAssertThrowsError(try EnginePolicy.select(version, build: build), build)
+            XCTAssertEqual(EnginePolicy.available(for: version, build: build), [.hotdog], build)
+            XCTAssertEqual(try EnginePolicy.select(version, build: build), .hotdog, build)
+            XCTAssertThrowsError(try EnginePolicy.select(version, build: build, preferred: .worseQuery), build)
         }
-        XCTAssertThrowsError(try EnginePolicy.select(.init(major: 27, minor: 3, patch: 1), build: "24C5037i"))
+        let laterPatch = SystemVersion(major: 27, minor: 3, patch: 1)
+        XCTAssertEqual(EnginePolicy.available(for: laterPatch, build: "24C5037i"), [.hotdog])
+        XCTAssertEqual(try EnginePolicy.select(laterPatch, build: "24C5037i"), .hotdog)
+        XCTAssertThrowsError(try EnginePolicy.select(laterPatch, build: "24C5037i", preferred: .worseQuery))
         XCTAssertThrowsError(try EnginePolicy.select(version, build: "24C5037i", preferred: .badQuery))
     }
 
@@ -74,10 +94,15 @@ final class PolicyTests: XCTestCase {
             XCTAssertEqual(try EnginePolicy.select(version, build: build), .hotdog)
             XCTAssertEqual(try EnginePolicy.select(version, build: build, preferred: .hotdog), .hotdog)
         }
-        for build in ["", "24D5036H", "24D5036m"] {
+        for build in ["", "24D5036H", "24D5036m", "24D5036h ", "24D5036l "] {
             XCTAssertEqual(EnginePolicy.available(for: version, build: build), [], build)
             XCTAssertThrowsError(try EnginePolicy.select(version, build: build), build)
             XCTAssertThrowsError(try EnginePolicy.select(version, build: build, preferred: .hotdog), build)
+        }
+        let laterPatch = SystemVersion(major: 27, minor: 4, patch: 1)
+        for build in ["24D5036h", "24D5036l"] {
+            XCTAssertEqual(EnginePolicy.available(for: laterPatch, build: build), [], build)
+            XCTAssertThrowsError(try EnginePolicy.select(laterPatch, build: build, preferred: .hotdog), build)
         }
     }
 
@@ -89,19 +114,20 @@ final class PolicyTests: XCTestCase {
     func testSettingsPairingAvailabilityIsIndependentOfWallpaperCompatibility() {
         XCTAssertFalse(PairingPolicy.supportsOnDevice(.init(major: 26, minor: 7, patch: 2)))
         XCTAssertTrue(PairingPolicy.supportsOnDevice(.init(major: 27, minor: 0, patch: 0)))
-        let unknown = SystemVersion(major: 27, minor: 3, patch: 0)
-        XCTAssertTrue(PairingPolicy.supportsOnDevice(unknown))
-        XCTAssertTrue(EnginePolicy.available(for: unknown).isEmpty)
+        let hotdogOnly = SystemVersion(major: 27, minor: 3, patch: 0)
+        XCTAssertTrue(PairingPolicy.supportsOnDevice(hotdogOnly))
+        XCTAssertEqual(EnginePolicy.available(for: hotdogOnly), [.hotdog])
     }
     func testAirliftOnlyEnablesListedTendiesVersionsAndExact272Betas() throws {
         let version = SystemVersion(major: 27, minor: 2, patch: 0)
         for build in ["24B5084k", "24B5089g"] {
-            XCTAssertEqual(EnginePolicy.available(for: version, build: build), [.worseQuery, .airlift])
-            XCTAssertEqual(try EnginePolicy.select(version, build: build), .worseQuery)
+            XCTAssertEqual(EnginePolicy.available(for: version, build: build), [.hotdog, .worseQuery, .airlift], build)
+            XCTAssertEqual(try EnginePolicy.select(version, build: build), .hotdog, build)
             XCTAssertEqual(try EnginePolicy.select(version, build: build, preferred: .airlift), .airlift)
         }
-        for build in ["", "24B5099f", "24B5089G", "24B119"] {
-            XCTAssertThrowsError(try EnginePolicy.select(version, build: build, preferred: .airlift))
+        for build in ["", "24B5099f", "24B5089G", "24B119", "24B5089g "] {
+            XCTAssertEqual(EnginePolicy.available(for: version, build: build), [.hotdog, .worseQuery], build)
+            XCTAssertThrowsError(try EnginePolicy.select(version, build: build, preferred: .airlift), build)
         }
         for version in [SystemVersion(major: 26, minor: 6, patch: 2), .init(major: 27, minor: 1, patch: 0), .init(major: 27, minor: 2, patch: 1), .init(major: 27, minor: 3, patch: 0)] {
             XCTAssertThrowsError(try EnginePolicy.select(version, build: "24B5089g", preferred: .airlift))
@@ -110,8 +136,9 @@ final class PolicyTests: XCTestCase {
     func testPocketTrashExtendsOlderVersionsWithoutAssumingFuturePatchSupport() throws {
         for version in [SystemVersion(major: 17, minor: 0, patch: 0), .init(major: 17, minor: 7, patch: 2),
                         .init(major: 18, minor: 0, patch: 0), .init(major: 18, minor: 7, patch: 2)] {
-            XCTAssertEqual(EnginePolicy.available(for: version), [.pocketTrash])
-            XCTAssertEqual(try EnginePolicy.select(version), .pocketTrash)
+            XCTAssertEqual(EnginePolicy.available(for: version), [.hotdog, .pocketTrash], version.text)
+            XCTAssertEqual(try EnginePolicy.select(version), .hotdog, version.text)
+            XCTAssertEqual(try EnginePolicy.select(version, preferred: .pocketTrash), .pocketTrash, version.text)
         }
         for version in [SystemVersion(major: 16, minor: 7, patch: 0), .init(major: 18, minor: 7, patch: 3),
                         .init(major: 18, minor: 7, patch: 5), .init(major: 19, minor: 0, patch: 0),
@@ -119,7 +146,8 @@ final class PolicyTests: XCTestCase {
             XCTAssertThrowsError(try EnginePolicy.select(version, preferred: .pocketTrash))
         }
         let overlap = SystemVersion(major: 26, minor: 1, patch: 0)
-        XCTAssertEqual(try EnginePolicy.select(overlap), .worseQuery)
+        XCTAssertEqual(EnginePolicy.available(for: overlap), [.hotdog, .worseQuery, .badQuery, .pocketTrash])
+        XCTAssertEqual(try EnginePolicy.select(overlap), .hotdog)
         XCTAssertEqual(try EnginePolicy.select(overlap, preferred: .pocketTrash), .pocketTrash)
         XCTAssertFalse(InjectionEngine.pocketTrash.requiresPairing)
         XCTAssertTrue(InjectionEngine.pocketTrash.isWriteOnly)
