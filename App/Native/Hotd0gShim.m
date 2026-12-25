@@ -935,14 +935,24 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         NSData *saved = [[NSUserDefaults standardUserDefaults] dataForKey:@"Pawster.HotdogCarrierBookmark"];
-        if (saved.length && CarrierParts(saved, &blob, &dom)) {
+        NSString *__autoreleasing parsedBlob = nil;
+        NSString *__autoreleasing parsedDomain = nil;
+        if (saved.length && CarrierParts(saved, &parsedBlob, &parsedDomain)) {
             bm = saved;
+            blob = [parsedBlob copy];
+            dom = [parsedDomain copy];
             return;
         }
         hd_grant(@"/private/var/mobile/Library/Mobile Documents");
         NSString *e = nil;
         NSData *b = BookmarkFor(@"/private/var/mobile/Library/Mobile Documents/com~apple~CloudDocs", &e);
-        if (CarrierParts(b, &blob, &dom)) bm = b;
+        parsedBlob = nil;
+        parsedDomain = nil;
+        if (CarrierParts(b, &parsedBlob, &parsedDomain)) {
+            bm = b;
+            blob = [parsedBlob copy];
+            dom = [parsedDomain copy];
+        }
     });
     if (!bm) return NO;
     if (outBM) *outBM = bm;
