@@ -164,7 +164,7 @@ final class AppModel: ObservableObject {
                 do {
                     let result = try await work {
                         if engine == .hotdog {
-                            return try hotdogContainer()
+                            return try self.hotdogContainer()
                         }
                         let path = try query.find(host: host, allowFallbacks: allowFallbacks, token: token, diagnostics: diagnostics); try token.check()
                         if engine == .airlift { return try AirliftInjectionService.locatedContainer(path) }
@@ -218,7 +218,7 @@ final class AppModel: ObservableObject {
                             return try pocket.plan(packs: chosen, container: PocketTarget.container(manual), token: token)
                         }
                         if engine == .hotdog {
-                            let live = try hotdogContainer()
+                            let live = try self.hotdogContainer()
                             return try injector.plan(packs: chosen, container: live, engine: engine, token: token)
                         }
                         let path = try query.find(host: host, allowFallbacks: allowFallbacks, token: token, diagnostics: diagnostics); try token.check()
@@ -248,7 +248,7 @@ final class AppModel: ObservableObject {
             do {
                 try await work {
                     if confirmed.engine == .hotdog {
-                        guard try hotdogContainer().path == confirmed.container.path else {
+                        guard try self.hotdogContainer().path == confirmed.container.path else {
                             throw BridgeError.message(L10n.text("error.containerChanged"))
                         }
                     } else if confirmed.engine.requiresPairing {
@@ -307,7 +307,7 @@ final class AppModel: ObservableObject {
                 try await work {
                     let live: VerifiedContainer
                     if receipt.engine == .hotdog {
-                        live = try hotdogContainer()
+                        live = try self.hotdogContainer()
                     } else {
                         let path = try query.find(host: host, allowFallbacks: allowFallbacks, token: token, diagnostics: diagnostics); try token.check()
                         live = try ContainerInspector().inspect(path: path, authoritative: true, engine: receipt.engine)
