@@ -22,7 +22,7 @@
 
 Pawster helps you import Collections `.tendies` packs, check where they will go, and add them to the system wallpaper collection. Installation history keeps verification results and rollback actions close at hand—a little care with every pawprint.
 
-Network-based paths use a local VPN to find the PosterBoard container through system services. File access uses `bad_query` or `worse_query`; AirTraffic and the older-system Pocket / Trash route are separate experimental transfers. Pocket manual UUID mode can work without pairing or a VPN.
+Network-based paths use a local VPN to find the PosterBoard container through system services. File access uses `bad_query`, `worse_query` or `hotd0g`; `hotd0g` locates the PosterBoard container locally without pairing or a VPN. AirTraffic and the older-system Pocket / Trash route are separate experimental transfers. Pocket manual UUID mode can work without pairing or a VPN.
 
 > **Experimental software:** automated checks cover app logic and resources, but pairing, wallpaper visibility, and system UI refresh still need confirmation on real devices. Check the compatibility table before installing.
 
@@ -51,7 +51,7 @@ Pawster currently enables the following wallpaper installation paths:
 | 27.2 beta 1–2 (`24B5084k`, `24B5089g`) | `worse_query` default; experimental AirTraffic selectable | Native or imported |
 | Other 27.0–27.2.1 builds | `worse_query` | Native or imported |
 | 27.3 beta 1 (`24C5037i`) | `worse_query`; exact build required | Native or imported |
-| 27.4 beta 1 (`24D5036h`, revised `24D5036l`) | Experimental `hotd0g`; exact build required | Native or imported; File Provider carrier may be required |
+| 27.4 beta 1 (`24D5036h`, revised `24D5036l`) | Experimental `hotd0g`; exact build required | None required; local discovery; File Provider carrier may be required |
 | Other versions | Installation unavailable | Pairing does not imply wallpaper support |
 
 On iOS 17.0–18.7.2, Pawster offers experimental installation through Trash. This path is also selectable on 26.0–26.1, where `worse_query` remains the default. Entering the PosterBoard UUID manually needs no pairing file or VPN; these are optional for path discovery. See [older-system setup](Docs/POCKET_POSTER.md).

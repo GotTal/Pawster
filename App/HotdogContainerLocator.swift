@@ -20,27 +20,23 @@ enum HotdogContainerLocator {
         "Library/Application Support/com.apple.PosterBoard"
     ]
 
-    static func locate() throws -> String {
+    private static func scan(_ root: String) throws -> String? {
         // Keep one grant alive for the whole scan; per-child grants are slow and
         // can exhaust the sandbox extension pool on a device with many apps.
-        let handle = pb_hotdog_grant(applicationsRoot)
-        guard handle >= 0 else { throw BridgeError.message(L10n.text("error.hotdogContainerMissing")) }
+        let handle = pb_hotdog_grant(root)
+        guard handle >= 0 else { return nil }
         defer { pb_hotdog_release(handle) }
-        if let found = try find(in: applicationsRoot,
-                                list: { pb_hotdog_list_directory_scoped($0) },
-                                isDirectory: { pb_hotdog_is_directory_scoped($0) },
-                                exists: { pb_hotdog_file_exists_scoped($0) },
-                                readable: { pb_hotdog_is_readable_scoped($0) }) {
-            return found
-        }
-        for root in fallbackRoots where pb_hotdog_is_directory_scoped(root) {
-            if let found = try? find(in: root,
-                                     list: { pb_hotdog_list_directory_scoped($0) },
-                                     isDirectory: { pb_hotdog_is_directory_scoped($0) },
-                                     exists: { pb_hotdog_file_exists_scoped($0) },
-                                     readable: { pb_hotdog_is_readable_scoped($0) }) {
-                return found
-            }
+        return try find(in: root,
+                        list: { pb_hotdog_list_directory_scoped($0) },
+                        isDirectory: { pb_hotdog_is_directory_scoped($0) },
+                        exists: { pb_hotdog_file_exists_scoped($0) },
+                        readable: { pb_hotdog_is_readable_scoped($0) })
+    }
+
+    static func locate() throws -> String {
+        if let found = try scan(applicationsRoot) { return found }
+        for root in fallbackRoots {
+            if let found = try? scan(root) { return found }
         }
         throw BridgeError.message(L10n.text("error.hotdogContainerMissing"))
     }

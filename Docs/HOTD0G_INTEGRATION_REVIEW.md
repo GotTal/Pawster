@@ -7,6 +7,7 @@
 ## 对照结果
 
 - Pawster 的 `worse_query` / `bad_query` / `hotd0g` 统一通过 `ScopedAccess.withAccess` 提供目录级授权，注入服务仍依赖 PosterBoard 容器身份检查、事务日志、目标摘要校验和撤回。
+- 选择 `hotd0g` 时跳过配对、配对授权提示和回环 VPN，使用 HotCards 的结构化特征在本机定位 PosterBoard 数据容器：先查 `Library/Application Support/PRBPosterExtensionDataStore`，再查 PosterBoard 偏好/缓存，最后尝试可读的容器元数据；仅 File Provider carrier 书签可能需要在 iOS 27 上手动选择。
 - hotd0g 原生 shim 通过 VoiceShortcuts XPC bookmark 解析取得 sandbox extension，并使用 PhotosFileProvider traversal 访问 mobile 容器路径；iOS 27 可能需要通过 Files 选择一个 File Provider carrier bookmark。
 - 27.4 beta 1 只认 `24D5036h` 与 `24D5036l`，未知 build 继续拒绝，避免从邻近版本推断支持。
 

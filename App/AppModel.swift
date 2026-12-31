@@ -157,7 +157,7 @@ final class AppModel: ObservableObject {
     func discover() {
         let requiresPairing = selectedEngine.requiresPairing
         guard let token = begin(L10n.text("status.queryingPath"), requiresPairing: requiresPairing) else { return }
-        let query = query; let host = host; let allowFallbacks = vpn.allowsFallbacks; let diagnostics = connectionDiagnostics()
+        let query = query; let host = host; let allowFallbacks = vpn.allowsFallbacks; let diagnostics = requiresPairing ? connectionDiagnostics() : nil
         do {
             let engine = try engine()
             Task {

@@ -43,7 +43,7 @@ struct ContentView: View {
             (model.selectedEngine == .hotdog ? false : !model.pocketTargetReady))
     }
     private var shouldMonitorVPN: Bool {
-        preferences.hasConsent && model.selectedEngine.requiresPairing
+        preferences.hasConsent && (model.selectedEngine.requiresPairing || (preferences.hasPairingConsent && model.selectedEngine != .hotdog))
     }
     private var pairingReadyForSetup: Bool { preferences.hasPairingConsent && pairing.credentialState == .ready }
     private func requestInjectionConsent(for engine: InjectionEngine, operation: @escaping () -> Void) {
@@ -239,6 +239,7 @@ struct ContentView: View {
         guard !dataActionsLocked else { return }
         guard !model.availableEngines.isEmpty else { model.error = L10n.text("compatibility.wallpaperUnavailable"); return }
         guard preferences.hasConsent else { pendingSetup = true; showPolicyNotice = true; return }
+        if model.selectedEngine == .hotdog { selectedTab = .connection; return }
         selectedTab = .connection; setup.start(localOnly: !model.selectedEngine.requiresPairing)
     }
     private func offerSetupIfNeeded() {
@@ -377,14 +378,12 @@ struct ContentView: View {
                 }
                 Section { Text(L10n.text("pocket.optionalConnection")).font(.footnote).foregroundStyle(.secondary) }
             }
-            vpnSection
-            if !model.selectedEngine.requiresPairing {
-                if model.selectedEngine == .hotdog {
-                    Section {
-                        Text(L10n.text("hotdog.noPairingHelp")).font(.footnote).foregroundStyle(.secondary)
-                    }
+            if model.selectedEngine == .hotdog {
+                Section {
+                    Text(L10n.text("hotdog.noPairingHelp")).font(.footnote).foregroundStyle(.secondary)
                 }
-            }
+            } else {
+            vpnSection
             Section(L10n.text("connection.pairingFile")) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(L10n.text("label.status")).fixedSize()
@@ -439,6 +438,7 @@ struct ContentView: View {
                 Section(L10n.text("connection.pairingMethod")) {
                     Text(L10n.text("onboarding.legacyPairing")).font(.footnote).foregroundStyle(.secondary)
                 }
+            }
             }
             Section(L10n.text("connection.compatibility")) {
                 LabeledContent(L10n.text("connection.system"), value: SystemVersion.current.text)

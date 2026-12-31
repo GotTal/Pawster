@@ -12,7 +12,7 @@ The table describes the current engine policy, not universal device acceptance. 
 | 27.0–27.0.1; 27.2 beta 1/2 (`24B5084k`, `24B5089g`) | `worse_query` default; experimental AirTraffic selectable | Native or imported | AirTraffic sends only; see its limitations below |
 | 27.0–27.2.1, including 27.2 beta 1–2 | `worse_query` | Native or imported | Earlier 27.2.1 feedback exists; full current-release acceptance remains unconfirmed |
 | 27.3 beta 1 (`24C5037i`) | `worse_query` | Native or imported | Exact kernel build required; no other 27.3 build enabled |
-| 27.4 beta 1 (`24D5036h`, revised `24D5036l`) | Experimental `hotd0g` | Native or imported | Exact build allowlist; File Provider carrier may be required; read/write, registration and rollback still require real-device validation |
+| 27.4 beta 1 (`24D5036h`, revised `24D5036l`) | Experimental `hotd0g` | None required; local container discovery, File Provider carrier may be required | Exact build allowlist; read/write, registration and rollback still require real-device validation |
 | Other versions | Installation blocked | Pairing availability alone is not wallpaper support | Not claimed supported |
 
 当前表格描述代码启用的访问路径，不代表每个机型均已验收。历史反馈不能替代当前版本的完整实测，最低部署版本也不代表之后所有系统都可注入。
@@ -35,13 +35,15 @@ AirCard 的壁纸版本表对应 AirTraffic/Airlift，不能据此认定 bad_que
 
 AirTraffic is also selectable on its listed Tendies builds without an App Group. It does not extend the enabled OS range or provide target inspection, installed-file verification, preference merging, automatic wallpaper rollback or automatic NeoSpring. Its Books synchronization recovery is separate from wallpaper rollback. See [the transport details](AIRLIFT.md).
 
-On systems with both engines, **Connection → Paths & Compatibility** offers a selector. The initial choice is `worse_query`; a manual choice is retained for the current OS version/build. After a system change, a new build starts with the default. Switching clears the verified container and plan, so path verification and preview must run again. An authorization failure does not silently try another engine. A missing `Pawster.WQ` App Group remains an actionable signing error.
+On systems with both engines, **Connection → Paths & Compatibility** offers a selector. The initial choice is the first enabled engine (`hotd0g` where available); a manual choice is retained for the current OS version/build. After a system change, a new build starts with the default. Switching clears the verified container and plan, so path verification and preview must run again. An authorization failure does not silently try another engine. A missing `Pawster.WQ` App Group remains an actionable signing error.
+
+When `hotd0g` is selected, Pawster skips pairing and the loopback VPN: it scans `/private/var/mobile/Containers/Data/Application` for the PosterBoard data container using the same structural-signature method as HotCards (`PRBPosterExtensionDataStore`, PosterBoard preferences/caches, then readable container metadata). Only the optional File Provider carrier folder may be needed on iOS 27.
 
 Plans must use the currently selected compatible engine. Registration refresh and rollback retain the engine in their original receipt and check its current compatibility before system access. Choosing another engine does not rewrite history or bypass a now-unsupported engine. The file-access boundary also rechecks compatibility before granting access.
 
 iOS 26 uses imported credentials only. Connection hides native pairing controls and Settings pairing instructions; Getting Started describes importing a file for the same device. The backend also refuses native pairing without starting a session or replacing saved credentials. Developer Mode instructions remain relevant to sideloaded apps. iOS 27 keeps both native Settings pairing and imported credentials. These checks do not waive VPN, consent, credential validation, or service availability requirements.
 
-双引擎系统默认 worse_query，手动选择按系统构建保存在本机；切换需重新验路径、生成计划。历史撤回/注册刷新继续使用原记录引擎，系统升级导致原引擎不兼容时会先行拒绝。iOS 26 在教程、连接页及后端均采用导入文件路径，不显示无法使用的本机配对设置步骤。
+多引擎系统默认使用首个可用引擎（hotd0g 可用时即为其），手动选择按系统构建保存在本机；切换需重新验路径、生成计划。选择 hotd0g 时会跳过配对与回环 VPN，按 HotCards 的结构化特征在本机定位 PosterBoard 容器；仅可选地选择 File Provider 载体文件夹。历史撤回/注册刷新继续使用原记录引擎，系统升级导致原引擎不兼容时会先行拒绝。iOS 26 在教程、连接页及后端均采用导入文件路径，不显示无法使用的本机配对设置步骤。
 
 Local resource and syntax checks are separate from native tests and device acceptance. iOS 27.4 beta 1 is enabled only for the exact `24D5036h` and `24D5036l` builds through the experimental `hotd0g` provider. Follow [device validation](实机验证步骤.md) before claiming successful use on additional versions.
 
