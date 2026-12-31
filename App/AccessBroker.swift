@@ -101,8 +101,9 @@ struct ContainerInspector {
                 } catch { diagnostics.append(L10n.text("diagnostics.unreadable", [String(describing: name)])) }
             }
             guard !identities.contains(where: { $0 != "com.apple.PosterBoard" }) else { throw BridgeError.message(L10n.text("error.containerConflict") + diagnostics.joined(separator: "\n")) }
-            guard authoritative || identities.contains("com.apple.PosterBoard") else { throw BridgeError.message(L10n.text("error.containerUnknown") + diagnostics.joined(separator: "\n")) }
             let store = URL(fileURLWithPath: path).appendingPathComponent(ContainerPath.store)
+            let hotdogStructuralIdentity = engine == .hotdog && !authoritative && fm.fileExists(atPath: store.path)
+            guard authoritative || identities.contains("com.apple.PosterBoard") || hotdogStructuralIdentity else { throw BridgeError.message(L10n.text("error.containerUnknown") + diagnostics.joined(separator: "\n")) }
             let versions = try fm.contentsOfDirectory(at: store, includingPropertiesForKeys: [.isDirectoryKey])
                 .filter { !$0.lastPathComponent.isEmpty && $0.lastPathComponent.allSatisfy(\.isNumber) && (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
             // No blind selection if multiple schema versions coexist.
@@ -114,7 +115,8 @@ struct ContainerInspector {
             let knownIDs = try fm.contentsOfDirectory(atPath: version.appendingPathComponent("Extensions").path)
                 .filter { $0.hasPrefix("com.apple.") && !$0.contains("/") }.sorted()
             diagnostics.append(L10n.text("diagnostics.store", [String(describing: version.lastPathComponent), String(describing: ids.count)]))
-            return VerifiedContainer(path: path, source: authoritative ? "InstallationProxy" : "MCM/xattr", checkedAt: Date(), storeVersion: version.lastPathComponent, extensionIDs: ids, identity: identities.first, diagnostics: diagnostics, knownExtensionIDs: knownIDs)
+            let source = authoritative ? "InstallationProxy" : (engine == .hotdog ? "hotdog" : "MCM/xattr")
+            return VerifiedContainer(path: path, source: source, checkedAt: Date(), storeVersion: version.lastPathComponent, extensionIDs: ids, identity: identities.first, diagnostics: diagnostics, knownExtensionIDs: knownIDs)
         }
     }
 }

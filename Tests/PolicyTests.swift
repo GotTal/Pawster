@@ -126,7 +126,8 @@ final class PolicyTests: XCTestCase {
         let root = "/private/var/mobile/Containers/Data/Application"
         let poster = root + "/11111111-1111-1111-1111-111111111111"
         let other = root + "/22222222-2222-2222-2222-222222222222"
-        let found = try HotdogContainerLocator.find(in: root, list: { [root: [poster, other]][$0] }, isDirectory: { $0 == poster || $0 == other }, exists: { $0 == poster + "/.com.apple.mobile_container_manager.metadata.plist" }, readable: { $0 == poster + "/.com.apple.mobile_container_manager.metadata.plist" }, read: { _ in
+        let entries: [String: [String]] = [root: ["11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"]]
+        let found = try HotdogContainerLocator.find(in: root, list: { entries[$0] }, isDirectory: { $0 == poster || $0 == other }, exists: { $0 == poster + "/.com.apple.mobile_container_manager.metadata.plist" }, readable: { $0 == poster + "/.com.apple.mobile_container_manager.metadata.plist" }, read: { _ in
             try! PropertyListSerialization.data(fromPropertyList: ["MCMMetadataIdentifier": "com.apple.PosterBoard"], format: .binary, options: 0)
         })
         XCTAssertEqual(found, poster)

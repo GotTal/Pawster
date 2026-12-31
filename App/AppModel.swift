@@ -219,6 +219,9 @@ final class AppModel: ObservableObject {
                         }
                         if engine == .hotdog {
                             let live = try self.hotdogContainer()
+                            guard live.extensionIDs.contains(ContainerPath.extensions[0]) else {
+                                throw BridgeError.message(L10n.text("error.storeUnsupported"))
+                            }
                             return try injector.plan(packs: chosen, container: live, engine: engine, token: token)
                         }
                         let path = try query.find(host: host, allowFallbacks: allowFallbacks, token: token, diagnostics: diagnostics); try token.check()

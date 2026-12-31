@@ -55,6 +55,14 @@ NSArray<NSString *> *_Nullable pb_hotdog_list_directory(NSString *_Nonnull path)
 BOOL pb_hotdog_file_exists(NSString *_Nonnull path);
 BOOL pb_hotdog_is_directory(NSString *_Nonnull path);
 BOOL pb_hotdog_is_readable(NSString *_Nonnull path);
+
+// Scoped listing primitives: the caller holds one hotd0g grant for the scan
+// duration, so every child lookup reuses the same sandbox extension instead of
+// acquiring and releasing a handle per directory.
+NSArray<NSString *> *_Nullable pb_hotdog_list_directory_scoped(NSString *_Nonnull path);
+BOOL pb_hotdog_file_exists_scoped(NSString *_Nonnull path);
+BOOL pb_hotdog_is_directory_scoped(NSString *_Nonnull path);
+BOOL pb_hotdog_is_readable_scoped(NSString *_Nonnull path);
 NSString *_Nullable pb_hotdog_status_text(void);
 
 #endif /* Hotd0gShim_h */

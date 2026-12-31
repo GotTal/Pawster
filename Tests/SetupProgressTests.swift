@@ -118,6 +118,7 @@ final class SetupProgressTests: XCTestCase {
     func testFirstLocalEngineSkipsAutomaticGuideWithoutConsumingPairingSetup() {
         let progress = SetupProgress(defaults: settings())
         XCTAssertFalse(progress.shouldOfferPairing(requiresPairing: InjectionEngine.pocketTrash.requiresPairing, credentialReady: false))
+        XCTAssertFalse(progress.shouldOfferPairing(requiresPairing: InjectionEngine.hotdog.requiresPairing, credentialReady: false, engineSelected: true))
         XCTAssertFalse(progress.showing); XCTAssertFalse(progress.completed); XCTAssertFalse(progress.deferred)
         XCTAssertTrue(progress.shouldOfferPairing(requiresPairing: InjectionEngine.worseQuery.requiresPairing, credentialReady: false, engineSelected: true))
     }

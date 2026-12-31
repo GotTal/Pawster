@@ -39,10 +39,11 @@ struct ContentView: View {
     private var wallpaperActionsLocked: Bool { locked || !model.supportsWallpapers }
     private var injectionUnavailable: Bool {
         locked || model.availableEngines.isEmpty || model.selected.isEmpty ||
-        (model.selectedEngine.requiresPairing ? !pairing.hasCredentials : !model.pocketTargetReady)
+        (model.selectedEngine.requiresPairing ? !pairing.hasCredentials :
+            (model.selectedEngine == .hotdog ? false : !model.pocketTargetReady))
     }
     private var shouldMonitorVPN: Bool {
-        preferences.hasConsent && (model.selectedEngine.requiresPairing || preferences.hasPairingConsent)
+        preferences.hasConsent && model.selectedEngine.requiresPairing
     }
     private var pairingReadyForSetup: Bool { preferences.hasPairingConsent && pairing.credentialState == .ready }
     private func requestInjectionConsent(for engine: InjectionEngine, operation: @escaping () -> Void) {
@@ -241,7 +242,7 @@ struct ContentView: View {
         selectedTab = .connection; setup.start(localOnly: !model.selectedEngine.requiresPairing)
     }
     private func offerSetupIfNeeded() {
-        guard preferences.hasConsent, !model.availableEngines.isEmpty, !dataActionsLocked, !setup.showing,
+        guard preferences.hasConsent, model.selectedEngine.requiresPairing, !model.availableEngines.isEmpty, !dataActionsLocked, !setup.showing,
               !showPolicyNotice, model.error == nil, scenePhase == .active else { return }
         let automatic = setup.shouldOfferPairing(requiresPairing: model.selectedEngine.requiresPairing,
                                                 credentialReady: pairingReadyForSetup, engineSelected: pendingEngineSetup)
@@ -346,7 +347,7 @@ struct ContentView: View {
     }
     private var connection: some View {
         Group {
-            if setup.showing {
+            if setup.showing && model.selectedEngine.requiresPairing {
                 SetupGuideView(progress: setup, pairing: pairing, guide: guide, vpn: vpn, preferences: preferences, busy: model.busy,
                     startPairing: { requestPairingConsent { pairing.start() } },
                     importPairing: { requestPairingConsent { importingPair = true; showImporter = true } },
@@ -377,6 +378,13 @@ struct ContentView: View {
                 Section { Text(L10n.text("pocket.optionalConnection")).font(.footnote).foregroundStyle(.secondary) }
             }
             vpnSection
+            if !model.selectedEngine.requiresPairing {
+                if model.selectedEngine == .hotdog {
+                    Section {
+                        Text(L10n.text("hotdog.noPairingHelp")).font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            }
             Section(L10n.text("connection.pairingFile")) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(L10n.text("label.status")).fixedSize()
@@ -403,11 +411,6 @@ struct ContentView: View {
                 .accessibilityElement(children: .combine)
                 Button(pairing.credentialState.importAction) { requestPairingConsent { importingPair = true; showImporter = true } }.disabled(locked)
                 Text(L10n.text("connection.vpnInstruction")).font(.footnote).foregroundStyle(.secondary)
-            }
-            if model.selectedEngine == .hotdog {
-                Section {
-                    Text(L10n.text("hotdog.noPairingHelp")).font(.footnote).foregroundStyle(.secondary)
-                }
             }
             if pairing.supportsOnDevicePairing {
               Section(L10n.text("connection.localPairing")) {

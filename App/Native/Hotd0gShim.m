@@ -1466,12 +1466,12 @@ static BOOL HotdogPathIsReadable(NSString *path) {
     return access(HotdogCanonicalPath(path).fileSystemRepresentation, R_OK) == 0;
 }
 
-NSArray<NSString *> *pb_hotdog_list_directory(NSString *path) {
+static NSArray<NSString *> *HotdogListDirectory(NSString *path, BOOL acquire) {
     NSString *canonical = HotdogCanonicalPath(path);
     if (!HotdogReachablePath(canonical)) return nil;
     int64_t handle = -1;
     DIR *dir = opendir(canonical.fileSystemRepresentation);
-    if (!dir) {
+    if (!dir && acquire) {
         handle = pb_hotdog_grant(canonical);
         if (handle < 0) return nil;
         dir = opendir(canonical.fileSystemRepresentation);
@@ -1495,6 +1495,14 @@ NSArray<NSString *> *pb_hotdog_list_directory(NSString *path) {
     return names;
 }
 
+NSArray<NSString *> *pb_hotdog_list_directory(NSString *path) {
+    return HotdogListDirectory(path, YES);
+}
+
+NSArray<NSString *> *pb_hotdog_list_directory_scoped(NSString *path) {
+    return HotdogListDirectory(path, NO);
+}
+
 BOOL pb_hotdog_file_exists(NSString *path) {
     return HotdogPathExists(path);
 }
@@ -1504,6 +1512,18 @@ BOOL pb_hotdog_is_directory(NSString *path) {
 }
 
 BOOL pb_hotdog_is_readable(NSString *path) {
+    return HotdogPathIsReadable(path);
+}
+
+BOOL pb_hotdog_file_exists_scoped(NSString *path) {
+    return HotdogPathExists(path);
+}
+
+BOOL pb_hotdog_is_directory_scoped(NSString *path) {
+    return HotdogPathIsDirectory(path);
+}
+
+BOOL pb_hotdog_is_readable_scoped(NSString *path) {
     return HotdogPathIsReadable(path);
 }
 
