@@ -34,7 +34,7 @@ enum HotdogContainerLocator {
                  isDirectory: { pb_hotdog_is_directory($0) },
                  exists: { pb_hotdog_file_exists($0) },
                  readable: { pb_hotdog_is_readable($0) },
-                 read: { try Data(contentsOf: URL(fileURLWithPath: $0)) })
+                 read: { try? Data(contentsOf: URL(fileURLWithPath: $0)) })
     }
 
     static func find(in root: String,
