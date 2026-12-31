@@ -1450,3 +1450,64 @@ int64_t pb_hotdog_grant(NSString *path) {
 void pb_hotdog_release(int64_t handle) {
     if (handle >= 0) hd_release_extension(handle);
 }
+
+static BOOL HotdogPathExists(NSString *path) {
+    struct stat st;
+    return lstat(HotdogCanonicalPath(path).fileSystemRepresentation, &st) == 0;
+}
+
+static BOOL HotdogPathIsDirectory(NSString *path) {
+    struct stat st;
+    if (lstat(HotdogCanonicalPath(path).fileSystemRepresentation, &st) != 0) return NO;
+    return (st.st_mode & S_IFMT) == S_IFDIR;
+}
+
+static BOOL HotdogPathIsReadable(NSString *path) {
+    return access(HotdogCanonicalPath(path).fileSystemRepresentation, R_OK) == 0;
+}
+
+NSArray<NSString *> *pb_hotdog_list_directory(NSString *path) {
+    NSString *canonical = HotdogCanonicalPath(path);
+    if (!HotdogReachablePath(canonical)) return nil;
+    int64_t handle = -1;
+    DIR *dir = opendir(canonical.fileSystemRepresentation);
+    if (!dir) {
+        handle = pb_hotdog_grant(canonical);
+        if (handle < 0) return nil;
+        dir = opendir(canonical.fileSystemRepresentation);
+        if (!dir) {
+            pb_hotdog_release(handle);
+            return nil;
+        }
+    }
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
+    struct dirent *entry;
+    while ((entry = readdir(dir)) != NULL) {
+        if (entry->d_name[0] == '.' &&
+            (entry->d_name[1] == '\0' || (entry->d_name[1] == '.' && entry->d_name[2] == '\0'))) {
+            continue;
+        }
+        NSString *name = [NSString stringWithUTF8String:entry->d_name];
+        if (name.length) [names addObject:name];
+    }
+    closedir(dir);
+    if (handle >= 0) pb_hotdog_release(handle);
+    return names;
+}
+
+BOOL pb_hotdog_file_exists(NSString *path) {
+    return HotdogPathExists(path);
+}
+
+BOOL pb_hotdog_is_directory(NSString *path) {
+    return HotdogPathIsDirectory(path);
+}
+
+BOOL pb_hotdog_is_readable(NSString *path) {
+    return HotdogPathIsReadable(path);
+}
+
+NSString *pb_hotdog_status_text(void) {
+    NSDictionary *status = hd_status(@"/private/var/mobile");
+    return status[@"error"] ?: @"";
+}

@@ -19,7 +19,7 @@ enum InjectionEngine: String, Codable, CaseIterable, Hashable {
         }
     }
     var isWriteOnly: Bool { self == .airlift || self == .pocketTrash }
-    var requiresPairing: Bool { self != .pocketTrash }
+    var requiresPairing: Bool { self != .pocketTrash && self != .hotdog }
 }
 
 struct SystemVersion: Comparable, Codable {

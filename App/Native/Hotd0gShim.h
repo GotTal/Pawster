@@ -50,4 +50,11 @@ void pb_hotdog_release(int64_t handle);
 BOOL pb_hotdog_set_carrier_url(NSURL *url);
 BOOL pb_hotdog_has_carrier(void);
 
+// Directory listing helpers used by Pawster's PosterBoard container locator.
+NSArray<NSString *> *_Nullable pb_hotdog_list_directory(NSString *path);
+BOOL pb_hotdog_file_exists(NSString *path);
+BOOL pb_hotdog_is_directory(NSString *path);
+BOOL pb_hotdog_is_readable(NSString *path);
+NSString *_Nullable pb_hotdog_status_text(void);
+
 #endif /* Hotd0gShim_h */

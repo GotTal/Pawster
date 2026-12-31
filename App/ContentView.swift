@@ -404,6 +404,11 @@ struct ContentView: View {
                 Button(pairing.credentialState.importAction) { requestPairingConsent { importingPair = true; showImporter = true } }.disabled(locked)
                 Text(L10n.text("connection.vpnInstruction")).font(.footnote).foregroundStyle(.secondary)
             }
+            if model.selectedEngine == .hotdog {
+                Section {
+                    Text(L10n.text("hotdog.noPairingHelp")).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
             if pairing.supportsOnDevicePairing {
               Section(L10n.text("connection.localPairing")) {
                 if !pairing.running {
@@ -449,7 +454,9 @@ struct ContentView: View {
                 if model.availableEngines.isEmpty {
                     Text(L10n.text("compatibility.wallpaperUnavailable")).font(.footnote).foregroundStyle(.secondary)
                 }
-                Button(L10n.text(model.selectedEngine.isWriteOnly ? "action.locateContainer" : "action.discoverPath")) { requestPairingConsent { model.discover() } }.disabled(locked || model.availableEngines.isEmpty || !pairing.hasCredentials)
+                Button(L10n.text(model.selectedEngine.isWriteOnly ? "action.locateContainer" : "action.discoverPath")) {
+                    requestInjectionConsent(for: model.selectedEngine) { model.discover() }
+                }.disabled(locked || model.availableEngines.isEmpty || (model.selectedEngine.requiresPairing && !pairing.hasCredentials))
                 if model.selectedEngine != .pocketTrash {
                     TextField(L10n.text("connection.containerPath"), text: $model.manualPath, axis: .vertical).font(.caption).textInputAutocapitalization(.never).autocorrectionDisabled().disabled(locked)
                     Button(L10n.text("action.verifyManualPath")) { model.validateManual() }.disabled(locked || model.availableEngines.isEmpty || model.manualPath.isEmpty)

@@ -25,6 +25,8 @@ final class AppModel: ObservableObject {
     private let injector = InjectionService()
     private let airlift = AirliftInjectionService()
     private let pocket = PocketTrashInjectionService()
+    private let hotdogLocator: () throws -> String
+    private let hotdogInspector: (String) throws -> VerifiedContainer
     var pocketTargetReady: Bool { (try? PocketTarget.normalize(manualPath)) != nil }
     var engineLabel: String { (try? engine().title) ?? L10n.text("compatibility.unsupported") }
     var availableEngines: [InjectionEngine] { EnginePolicy.available(for: .current, build: SystemVersion.currentBuild) }
@@ -32,6 +34,26 @@ final class AppModel: ObservableObject {
     private var enginePreferenceKey: String { "enginePreference.\(SystemVersion.current.text).\(SystemVersion.currentBuild)" }
     func engine() throws -> InjectionEngine {
         try EnginePolicy.select(.current, build: SystemVersion.currentBuild, preferred: selectedEngine)
+    }
+
+    init(hotdogLocator: @escaping () throws -> String = { try HotdogContainerLocator.locate() },
+         hotdogInspector: ((String) throws -> VerifiedContainer)? = nil) {
+        self.hotdogLocator = hotdogLocator
+        self.hotdogInspector = hotdogInspector ?? { path in
+            try ContainerInspector().inspect(path: path, authoritative: false, engine: .hotdog)
+        }
+        if let saved = UserDefaults.standard.string(forKey: enginePreferenceKey),
+           let engine = InjectionEngine(rawValue: saved), availableEngines.contains(engine) { selectedEngine = engine }
+        else { selectedEngine = availableEngines.first ?? .worseQuery }
+        manualPath = UserDefaults.standard.string(forKey: "containerPath") ?? ""
+        reload()
+        do { _ = try pocket.cleanup() } catch { self.error = error.localizedDescription }
+        log("Pawster " + AppInformation.version + " · " + ProcessInfo.processInfo.operatingSystemVersionString)
+    }
+
+    private func hotdogContainer() throws -> VerifiedContainer {
+        let path = try hotdogLocator()
+        return try hotdogInspector(path)
     }
     func selectEngine(_ engine: InjectionEngine) {
         guard !busy, availableEngines.contains(engine), engine != selectedEngine else { return }
@@ -42,15 +64,14 @@ final class AppModel: ObservableObject {
         log(L10n.text("compatibility.engineSelected", [engine.rawValue]))
     }
 
-    init() {
-        if let saved = UserDefaults.standard.string(forKey: enginePreferenceKey),
-           let engine = InjectionEngine(rawValue: saved), availableEngines.contains(engine) { selectedEngine = engine }
-        else { selectedEngine = availableEngines.first ?? .worseQuery }
-        manualPath = UserDefaults.standard.string(forKey: "containerPath") ?? ""
-        reload()
-        do { _ = try pocket.cleanup() } catch { self.error = error.localizedDescription }
-        log("Pawster " + AppInformation.version + " · " + ProcessInfo.processInfo.operatingSystemVersionString)
+    func makeHotdogContainer(path: String) throws -> VerifiedContainer {
+        try hotdogInspector(path)
     }
+
+    func resolveHotdogContainer() throws -> VerifiedContainer {
+        try hotdogContainer()
+    }
+
     func reload() {
         do {
             packs = try repository.load()
@@ -134,22 +155,27 @@ final class AppModel: ObservableObject {
         }
     }
     func discover() {
-        guard let token = begin(L10n.text("status.queryingPath"), requiresPairing: true) else { return }
+        let requiresPairing = selectedEngine.requiresPairing
+        guard let token = begin(L10n.text("status.queryingPath"), requiresPairing: requiresPairing) else { return }
         let query = query; let host = host; let allowFallbacks = vpn.allowsFallbacks; let diagnostics = connectionDiagnostics()
         do {
             let engine = try engine()
             Task {
                 do {
                     let result = try await work {
+                        if engine == .hotdog {
+                            return try hotdogContainer()
+                        }
                         let path = try query.find(host: host, allowFallbacks: allowFallbacks, token: token, diagnostics: diagnostics); try token.check()
                         if engine == .airlift { return try AirliftInjectionService.locatedContainer(path) }
                         if engine == .pocketTrash { return try PocketTarget.container(path, authoritative: true) }
                         return try ContainerInspector().inspect(path: path, authoritative: true, engine: engine)
                     }
                     container = result; manualPath = result.path
-                    UserDefaults.standard.set(host, forKey: "gateway"); UserDefaults.standard.set(result.path, forKey: "containerPath")
+                    if engine != .hotdog { UserDefaults.standard.set(host, forKey: "gateway") }
+                    UserDefaults.standard.set(result.path, forKey: "containerPath")
                     result.diagnostics.forEach(log)
-                    finish(L10n.text(engine == .pocketTrash ? "pocket.pathOnly" : engine == .airlift ? "airlift.pathOnly" : "status.pathVerified"))
+                    finish(L10n.text(engine == .pocketTrash ? "pocket.pathOnly" : engine == .airlift ? "airlift.pathOnly" : engine == .hotdog ? "hotdog.pathVerified" : "status.pathVerified"))
                 } catch { container = nil; fail(error) }
             }
         } catch { fail(error) }
@@ -164,6 +190,7 @@ final class AppModel: ObservableObject {
                     let result = try await work {
                         try token.check()
                         if engine == .pocketTrash { return try PocketTarget.container(path) }
+                        if engine == .hotdog { return try ContainerInspector().inspect(path: path, authoritative: false, engine: engine) }
                         if engine == .airlift {
                             let expected = try ContainerPath.normalize(path)
                             guard try query.find(host: host, allowFallbacks: allowFallbacks, token: token, diagnostics: diagnostics) == expected else {
@@ -174,7 +201,7 @@ final class AppModel: ObservableObject {
                         return try ContainerInspector().inspect(path: path, authoritative: false, engine: engine)
                     }
                     container = result; UserDefaults.standard.set(result.path, forKey: "containerPath")
-                    result.diagnostics.forEach(log); finish(L10n.text(engine == .pocketTrash ? "pocket.pathOnly" : engine == .airlift ? "airlift.pathOnly" : "status.manualPathVerified"))
+                    result.diagnostics.forEach(log); finish(L10n.text(engine == .pocketTrash ? "pocket.pathOnly" : engine == .airlift ? "airlift.pathOnly" : engine == .hotdog ? "hotdog.manualPathVerified" : "status.manualPathVerified"))
                 } catch { container = nil; fail(error) }
             }
         } catch { fail(error) }
@@ -189,6 +216,10 @@ final class AppModel: ObservableObject {
                     let result = try await work {
                         if engine == .pocketTrash {
                             return try pocket.plan(packs: chosen, container: PocketTarget.container(manual), token: token)
+                        }
+                        if engine == .hotdog {
+                            let live = try hotdogContainer()
+                            return try injector.plan(packs: chosen, container: live, engine: engine, token: token)
                         }
                         let path = try query.find(host: host, allowFallbacks: allowFallbacks, token: token, diagnostics: diagnostics); try token.check()
                         if engine == .airlift {
@@ -216,7 +247,11 @@ final class AppModel: ObservableObject {
         Task {
             do {
                 try await work {
-                    if confirmed.engine.requiresPairing {
+                    if confirmed.engine == .hotdog {
+                        guard try hotdogContainer().path == confirmed.container.path else {
+                            throw BridgeError.message(L10n.text("error.containerChanged"))
+                        }
+                    } else if confirmed.engine.requiresPairing {
                         guard try query.find(host: host, allowFallbacks: allowFallbacks, token: token, diagnostics: diagnostics) == confirmed.container.path else { throw BridgeError.message(L10n.text("error.containerChanged")) }
                     }
                     try token.check()
@@ -260,7 +295,7 @@ final class AppModel: ObservableObject {
         neoSpring.requestManualRefresh()
     }
     func updateReceipt(_ receipt: TransactionReceipt, rollback: Bool) {
-        guard let token = begin(rollback ? L10n.text("status.checkingRollback") : L10n.text("status.refreshingRegistration"), requiresPairing: true) else { return }
+        guard let token = begin(rollback ? L10n.text("status.checkingRollback") : L10n.text("status.refreshingRegistration"), requiresPairing: receipt.engine.requiresPairing) else { return }
         do {
             // Receipts retain their original engine; never bypass policy after an OS update.
             guard !receipt.engine.isWriteOnly else { throw BridgeError.message(L10n.text("error.airliftHistoryUnsupported")) }
@@ -270,8 +305,13 @@ final class AppModel: ObservableObject {
         Task {
             do {
                 try await work {
-                    let path = try query.find(host: host, allowFallbacks: allowFallbacks, token: token, diagnostics: diagnostics); try token.check()
-                    let live = try ContainerInspector().inspect(path: path, authoritative: true, engine: receipt.engine)
+                    let live: VerifiedContainer
+                    if receipt.engine == .hotdog {
+                        live = try hotdogContainer()
+                    } else {
+                        let path = try query.find(host: host, allowFallbacks: allowFallbacks, token: token, diagnostics: diagnostics); try token.check()
+                        live = try ContainerInspector().inspect(path: path, authoritative: true, engine: receipt.engine)
+                    }
                     if rollback { try injector.rollback(receipt, live: live, token: token) { message in DispatchQueue.main.async { self.status = message } } }
                     else { try injector.refresh(receipt, live: live, token: token) }
                 }
