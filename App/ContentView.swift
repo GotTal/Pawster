@@ -149,7 +149,9 @@ struct ContentView: View {
         }
         .confirmationDialog(rollback ? L10n.text("rollback.confirmTitle") : L10n.text("registration.confirmTitle"), isPresented: $confirmReceipt, titleVisibility: .visible) {
             Button(rollback ? L10n.text("rollback.confirmAction") : L10n.text("registration.confirmAction"), role: rollback ? .destructive : nil) {
-                if let receipt = pendingReceipt { requestPairingConsent { model.updateReceipt(receipt, rollback: rollback) } }
+                if let receipt = pendingReceipt {
+                    requestInjectionConsent(for: receipt.engine) { model.updateReceipt(receipt, rollback: rollback) }
+                }
             }.disabled(locked || !(pendingReceipt.map { model.availableEngines.contains($0.engine) } ?? false))
         } message: {
             if rollback, let receipt = pendingReceipt {
